@@ -1,11 +1,10 @@
 {
-  "name": "Painel BLE - Pressão e Vazão",
-  "short_name": "Painel BLE",
+  "name": "Painel Serial - P1 / P2 / Vazão",
+  "short_name": "Painel Serial",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
-  "background_color": "#101215",
+  "background_color": "#0A1B22",
   "theme_color": "#1A1D21",
   "icons": [
     { "src": "icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any maskable" }

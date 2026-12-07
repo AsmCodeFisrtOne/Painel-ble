@@ -1,4 +1,5 @@
-const CACHE = 'painel-ble-v1';
+// r15: busca primeiro na rede (sempre pega a versão nova); cache só como reserva offline
+const CACHE = 'painel-serial-r15';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e)=>{
@@ -14,7 +15,14 @@ self.addEventListener('activate', (e)=>{
 });
 
 self.addEventListener('fetch', (e)=>{
+  if (e.request.method !== 'GET') return;
   e.respondWith(
-    caches.match(e.request).then(cached => cached || fetch(e.request))
+    fetch(e.request)
+      .then(resp => {
+        const copia = resp.clone();
+        caches.open(CACHE).then(c => c.put(e.request, copia)).catch(()=>{});
+        return resp;
+      })
+      .catch(() => caches.match(e.request))
   );
 });

@@ -1,54 +1,28 @@
 <!DOCTYPE html>
 <!--
-  Painel BLE - Pressão S1/S2 & Vazão
-  Rev: r12
+  Painel Serial - Pressão P1 / P2 & Vazão
+  Rev: r15
   Changelog:
-    r12 - Corrigidos 2 bugs nas partículas de fluxo do diagrama do Venturi:
-          (1) agora ficam invisíveis quando desconectado (antes continuavam
-          visíveis, só bem lentas); (2) o passo de tempo da animação é
-          limitado a 0.1s, evitando que a aba em segundo plano por um tempo
-          cause um salto enorme que empilhava todas as partículas num único
-          ponto ao voltar o foco.
-    r11 - Animação de partículas de fluxo no diagrama do Venturi: velocidade
-          proporcional à vazão real (ao vivo), com aceleração visual na
-          garganta do tubo (efeito real de Venturi — equação da continuidade).
-    r10 - Nível do cilindro (LEDs) agora reinicia cheio (100%) a cada nova
-          conexão BLE, e fica em branco (--%, nenhum LED aceso) enquanto
-          desconectado — antes ficava com o último valor calculado mesmo
-          sem dado real.
-    r9 - Layout reorganizado em 2 colunas abaixo dos manômetros: barra de
-         status + simuladores à esquerda, diagrama esquemático do tubo de
-         Venturi (com S1/S2 e diâmetros D1/D2) à direita. Adicionada
-         legenda explicativa abaixo do gráfico de resfriamento do cilindro.
-    r8 - Adicionado bargraph de 3 LEDs (vermelho/amarelo/verde) indicando
-         nível do cilindro, calculado por integração real da vazão ao
-         longo do tempo (massa consumida = ∫vazão dt, convertida via
-         densidade do gás), usando a capacidade do cilindro (kg) do
-         simulador de resfriamento como referência de escala cheia.
-    r7 - Vazão do simulador de resfriamento agora usa média móvel (em vez do
-         valor instantâneo), evitando que picos aleatórios do firmware de
-         teste (que muda a cada 0.5s) distorçam a projeção de 60 minutos.
-    r6 - Vazão de uso no simulador de resfriamento passou a refletir o
-         manômetro de Vazão ao vivo (BLE), em vez de slider manual.
-    r5 - Chip de temperatura do Venturi + simulador de estimativa de
-         temperatura (curva de saturação real do CO2, fator de recuperação
-         térmica recalibrado a 93% a partir de observação real).
-    r4 - Simulador de resfriamento evaporativo do cilindro em uso (gráfico,
-         capacidade do cilindro ajustável).
-    r3 - Paleta de cores Innova Technik aplicada ao fundo/topbar.
-    r2 - Layout de 3 manômetros (Pressão S1, Pressão S2, Vazão calculada
-         via Venturi) + barra de status (tensão, taxa BLE, taxa amostragem).
-    r1 - Versão inicial: 2 manômetros (Pressão, Vazão), autoteste de 3s,
-         Bluetooth, PWA instalável.
+    r15 - Simplificação total: só 3 manômetros (P1, P2, Vazão), mesmos desenhos.
+          Bluetooth removido: o painel lê pela Web Serial (Chrome/Edge no PC),
+          via ESP32 NodeMCU fazendo ponte UART2 (insuflador) -> USB (PC).
+          Protocolo novo de 8 bytes (ver PROTOCOLO abaixo).
+          Alarme de sobrepressão: P1 ou P2 > 100 mmHg -> faixa vermelha piscando,
+          manômetro piscando e bipe sonoro (botão Silenciar).
+          Removidos: nível do cilindro, monitor de respiração, simuladores,
+          esquema do Venturi e barra de informações.
+          Service worker passa a buscar primeiro na rede (antes ficava preso
+          na versão em cache).
+    r14 e anteriores - versão BLE (ver histórico do repositório).
 -->
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
-<title>Painel BLE — Pressão / Vazão</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Painel Serial — P1 / P2 / Vazão</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#1A1D21">
-<link rel="apple-touch-icon" href="icon.svg">
+<link rel="icon" href="icon.svg">
 <style>
   @font-face{
     font-family:'DSEG7';
@@ -73,16 +47,14 @@
   }
   *{ box-sizing:border-box; -webkit-tap-highlight-color: transparent; }
   html,body{
-    margin:0; padding:0; height:100%;
+    margin:0; padding:0; min-height:100%;
     background:var(--bg);
     font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
     overflow-x:hidden;
-    overscroll-behavior:none;
   }
   .topbar{
-    display:flex; align-items:center; justify-content:space-between;
-    padding:14px 18px calc(10px + env(safe-area-inset-top)) 18px;
-    padding-top: max(14px, env(safe-area-inset-top));
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    padding:14px 18px;
     background:var(--panel);
     border-bottom:1px solid rgba(255,255,255,0.06);
   }
@@ -107,335 +79,96 @@
   .connect-btn.disconnect{ background:transparent; color:var(--red); border:1px solid var(--red); }
   .connect-btn:active{ transform:scale(0.97); }
 
+  /* faixa de alarme de sobrepressão */
+  .alarm-bar{
+    display:none; align-items:center; justify-content:center; gap:16px;
+    padding:12px 18px; background:var(--red); color:#fff;
+    font-weight:800; font-size:18px; letter-spacing:0.5px;
+  }
+  .alarm-bar.active{ display:flex; animation:alarmBlink .5s steps(1) infinite; }
+  .alarm-bar svg{ width:28px; height:28px; flex:none; }
+  .alarm-bar button{
+    background:#fff; color:var(--red); border:none; border-radius:8px;
+    font-weight:800; font-size:13px; padding:7px 14px; cursor:pointer;
+  }
+  .alarm-bar button.muted{ opacity:.6; }
+  @keyframes alarmBlink{ 0%{ background:var(--red); } 50%{ background:#5A1208; } }
+
   .gauges{
     display:flex; flex-wrap:wrap; justify-content:center; gap:28px;
     padding:36px 24px 20px 24px;
-    max-width:1600px;
-    margin:0 auto;
+    max-width:1600px; margin:0 auto;
   }
   .gauge-card{
-    width:clamp(280px, 26vw, 440px);
+    width:clamp(280px, 28vw, 460px);
+    border-radius:50%;
   }
+  .gauge-card.alarm{ animation:gaugeBlink .5s steps(1) infinite; }
+  @keyframes gaugeBlink{ 0%{ box-shadow:0 0 0 6px var(--red), 0 0 30px var(--red); } 50%{ box-shadow:none; } }
   canvas{ width:100%; height:auto; display:block; }
-
-  .led-tower{
-    display:flex; flex-direction:column; align-items:center; justify-content:center;
-    gap:14px; padding:18px 20px; background:var(--panel);
-    border:1px solid rgba(255,255,255,0.12); border-radius:12px;
-    align-self:center; min-width:110px;
-  }
-  .led-title{
-    font-size:11px; font-weight:700; letter-spacing:0.5px; color:var(--text-dim);
-    text-align:center; line-height:1.4;
-  }
-  .led-circle{
-    width:34px; height:34px; border-radius:50%;
-    background:rgba(255,255,255,0.08);
-    border:2px solid rgba(255,255,255,0.15);
-    transition:background .3s, box-shadow .3s, border-color .3s;
-  }
-  .led-circle[data-cor="red"].lit{    background:var(--red);    border-color:var(--red);    box-shadow:0 0 14px var(--red); }
-  .led-circle[data-cor="yellow"].lit{ background:var(--yellow); border-color:var(--yellow); box-shadow:0 0 14px var(--yellow); }
-  .led-circle[data-cor="green"].lit{  background:var(--green);  border-color:var(--green);  box-shadow:0 0 14px var(--green); }
-  .led-percent{
-    font-family:'DSEG7', monospace; font-size:16px; font-weight:bold; color:#F5F5F0;
-    margin-top:4px;
-  }
-
-  .infobar{
-    display:flex; flex-wrap:wrap; justify-content:center; gap:16px;
-    max-width:1000px; margin:0 auto; padding:4px 24px 28px;
-  }
-  .info-chip{
-    background:var(--panel); border:1px solid rgba(255,255,255,0.12);
-    border-radius:10px; padding:10px 22px; text-align:center; min-width:170px;
-  }
-  .info-label{
-    display:block; font-size:11px; font-weight:700; letter-spacing:0.5px;
-    color:var(--text-dim); margin-bottom:4px;
-  }
-  .info-value{
-    display:block; font-family:'DSEG7', monospace; font-size:20px; font-weight:bold;
-    color:#F5F5F0;
-  }
 
   .footer-note{
     text-align:center; color:var(--text-dim); font-size:13px;
-    padding:0 20px 28px; line-height:1.6;
+    padding:8px 20px 28px; line-height:1.6;
   }
-
-  .simulator-card{
-    max-width:640px; margin:0 auto 28px; padding:18px 24px;
-    background:var(--panel); border:1px solid rgba(255,255,255,0.12);
-    border-radius:12px;
-  }
-
-  .lower-section{
-    display:flex; flex-wrap:wrap; gap:24px; justify-content:center;
-    max-width:1400px; margin:0 auto; padding:0 24px;
-  }
-  .lower-left{ flex:1 1 500px; max-width:640px; }
-  .lower-left .simulator-card{ max-width:none; margin:0 0 20px; }
-  .lower-left .infobar{ max-width:none; margin:0 0 20px; padding:0; }
-
-  .venturi-diagram-card{
-    flex:1 1 420px; max-width:520px; align-self:flex-start;
-    padding:18px 24px 22px; background:var(--panel);
-    border:1px solid rgba(255,255,255,0.12); border-radius:12px;
-  }
-  .venturi-svg{ width:100%; height:auto; display:block; margin:10px 0; }
-  .fluxo-particula{ filter:drop-shadow(0 0 2px rgba(14,106,138,0.6)); }
-  .simulator-title{
-    color:#F5F5F0; font-weight:700; font-size:14px; margin-bottom:14px;
-  }
-  .sim-label{
-    display:block; color:var(--text-dim); font-size:12px; margin-bottom:8px;
-  }
-  .sim-row{ display:flex; align-items:center; gap:12px; margin-bottom:16px; }
-  .sim-row input[type="range"]{ flex:1; }
-  .sim-row input[type="number"]{
-    width:70px; padding:6px 8px; border-radius:6px; border:1px solid rgba(255,255,255,0.2);
-    background:rgba(255,255,255,0.06); color:#F5F5F0; font-family:monospace; font-size:14px;
-  }
-  .sim-results{
-    display:flex; flex-wrap:wrap; gap:12px; margin-bottom:12px;
-  }
-  .sim-result{
-    flex:1; min-width:140px; background:rgba(255,255,255,0.05); border-radius:8px;
-    padding:8px 12px; text-align:center;
-  }
-  .sim-note{
-    color:var(--text-dim); font-size:11px; line-height:1.5; opacity:0.85;
-  }
-  .sim-note code{
-    display:block; margin:6px 0; padding:6px 10px; background:rgba(0,0,0,0.25);
-    border-radius:6px; font-size:11px; color:#D8E8EE; overflow-x:auto;
-  }
-  #chartResfriamento{
-    width:100%; height:auto; display:block; margin:6px 0 10px;
-    background:rgba(255,255,255,0.04); border-radius:8px;
-  }
-  .chart-caption{
-    font-size:12px; line-height:1.6; color:var(--text-dim);
-    background:rgba(255,255,255,0.04); border-radius:8px;
-    padding:10px 14px; margin-bottom:16px;
-  }
-  .chart-caption strong{ color:#F5F5F0; }
-  .chart-caption em{ color:#DCE8EC; font-style:normal; }
+  .footer-note code{ color:#F5F5F0; }
 </style>
 </head>
 <body>
 
   <div class="topbar">
-    <div class="brand">Painel BLE<small>Pressão S1 · Pressão S2 · Vazão</small></div>
+    <div class="brand">Painel Serial<small>Pressão P1 · Pressão P2 · Vazão</small></div>
     <div style="display:flex; align-items:center; gap:10px;">
       <div class="status-pill"><span class="dot wait" id="statusDot"></span><span id="statusText">Iniciando</span></div>
       <button class="connect-btn" id="connectBtn">Conectar</button>
     </div>
   </div>
 
-  <div class="gauges">
-    <div class="gauge-card"><canvas id="gaugeSensor1" width="720" height="720"></canvas></div>
-    <div class="gauge-card"><canvas id="gaugeSensor2" width="720" height="720"></canvas></div>
-    <div class="gauge-card"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
-    <div class="led-tower">
-      <div class="led-title">NÍVEL<br>CILINDRO</div>
-      <div class="led-circle" id="ledVermelho" data-cor="red"></div>
-      <div class="led-circle" id="ledAmarelo" data-cor="yellow"></div>
-      <div class="led-circle" id="ledVerde" data-cor="green"></div>
-      <div class="led-percent" id="nivelPercentual">--%</div>
-    </div>
-  </div>
-
-  <div class="lower-section">
-  <div class="lower-left">
-  <div class="infobar">
-    <div class="info-chip">
-      <span class="info-label">ALIMENTAÇÃO</span>
-      <span class="info-value" id="infoVoltage">--.-- V</span>
-    </div>
-    <div class="info-chip">
-      <span class="info-label">TAXA BLE</span>
-      <span class="info-value" id="infoBleHz">--.- Hz</span>
-    </div>
-    <div class="info-chip">
-      <span class="info-label">TAXA AMOSTRAGEM</span>
-      <span class="info-value" id="infoSensorHz">--.- Hz</span>
-    </div>
-    <div class="info-chip">
-      <span class="info-label">TEMP. VENTURI</span>
-      <span class="info-value" id="infoTempVenturi">--.- °C</span>
-    </div>
-  </div>
-
-  <div class="simulator-card">
-    <div class="simulator-title">Simulador — Estimativa de Temperatura no Venturi</div>
-    <div class="simulator-body">
-      <label class="sim-label" for="simPressaoEntrada">Pressão de entrada (cilindro, bar)</label>
-      <div class="sim-row">
-        <input type="range" id="simPressaoEntrada" min="20" max="75" step="0.5" value="60">
-        <input type="number" id="simPressaoEntradaNum" min="20" max="75" step="0.5" value="60">
-      </div>
-      <div class="sim-results">
-        <div class="sim-result">
-          <span class="info-label">TEMP. CILINDRO (calc.)</span>
-          <span class="info-value" id="simTempCilindro">--.- °C</span>
-        </div>
-        <div class="sim-result">
-          <span class="info-label">TEMP. VENTURI (estimada)</span>
-          <span class="info-value" id="simTempVenturi">--.- °C</span>
-        </div>
-        <div class="sim-result">
-          <span class="info-label">ERRO ESTIMADO</span>
-          <span class="info-value" id="simErro">± -- %</span>
-        </div>
-      </div>
-      <div class="sim-note">
-        Modelo simplificado: curva de saturação real do CO₂ + fator de recuperação
-        térmica <strong>recalibrado a partir de observação real</strong> (93% ± 15
-        pontos percentuais) — geada visível só no corpo do redutor, não no Venturi,
-        indicando reaquecimento significativo do gás entre os dois pontos. Não
-        substitui um sensor de temperatura real — é só uma estimativa de ordem
-        de grandeza.
-      </div>
-    </div>
-  </div>
-
-  <div class="simulator-card">
-    <div class="simulator-title">Simulador — Resfriamento Evaporativo do Cilindro em Uso</div>
-    <div class="simulator-body">
-      <label class="sim-label">Vazão de uso — reflete o manômetro de Vazão ao vivo</label>
-      <div class="sim-row">
-        <span class="info-value" id="simVazaoAtual" style="flex:1; text-align:left;">-- L/min</span>
-      </div>
-      <label class="sim-label" for="simTempAmbiente">Temperatura ambiente (°C)</label>
-      <div class="sim-row">
-        <input type="range" id="simTempAmbiente" min="15" max="30" step="0.5" value="22">
-        <input type="number" id="simTempAmbienteNum" min="15" max="30" step="0.5" value="22">
-      </div>
-      <label class="sim-label" for="simMassaCilindro">Capacidade do cilindro (kg de CO₂ líquido)</label>
-      <div class="sim-row">
-        <input type="range" id="simMassaCilindro" min="1" max="30" step="0.5" value="5">
-        <input type="number" id="simMassaCilindroNum" min="1" max="30" step="0.5" value="5">
-      </div>
-      <canvas id="chartResfriamento" width="1000" height="420"></canvas>
-      <div class="chart-caption">
-        <strong>O que esse gráfico mostra:</strong> a temperatura do CO₂ <em>líquido</em>
-        dentro do cilindro caindo ao longo do tempo, enquanto ele é usado continuamente.
-        Ao retirar gás, o líquido que sobra evapora pra repor o vapor retirado — e evaporar
-        consome calor (calor latente), tirando essa energia do próprio líquido. Quanto
-        maior a vazão sustentada, mais rápido e mais fundo essa queda. Eixo X = minutos
-        de uso contínuo; eixo Y = temperatura do líquido (°C).
-      </div>
-      <div class="sim-results">
-        <div class="sim-result">
-          <span class="info-label">TEMP. ESTABILIZADA</span>
-          <span class="info-value" id="simTempEstavel">--.- °C</span>
-        </div>
-        <div class="sim-result">
-          <span class="info-label">TEMPO ATÉ ESTABILIZAR</span>
-          <span class="info-value" id="simTempoEstavel">-- min</span>
-        </div>
-      </div>
-      <div class="sim-note">
-        Modelo de capacitância térmica simplificado (balanço de energia no CO₂ líquido):
-        <code>m·cp·dT/dt = h·A·(T_amb−T) − ṁ·L(T)</code>, com propriedades reais do CO₂
-        (calor latente e calor específico, via equação de estado). A vazão usada é uma
-        <strong>média móvel</strong> do manômetro ao vivo (evita que picos aleatórios
-        instantâneos do firmware de teste distorçam a projeção de 60 minutos). A área de
-        troca térmica é recalculada a partir da capacidade escolhida (proporção
-        altura/diâmetro fixa, densidade média do líquido ~800 kg/m³).
-        <strong>Suposições assumidas</strong>: coeficiente de convecção natural
-        h≈8 W/m²K, massa de líquido considerada constante durante a simulação.
-      </div>
-    </div>
-  </div>
-  </div>
-
-  <div class="venturi-diagram-card">
-    <div class="simulator-title">Esquema do Venturi</div>
-    <svg viewBox="0 0 480 320" class="venturi-svg" xmlns="http://www.w3.org/2000/svg">
-      <!-- corpo do tubo (contorno converge-diverge) -->
-      <path d="M 30,90  L 160,90   L 220,145  L 260,145  L 320,90   L 450,90
-               L 450,230 L 320,230 L 260,175  L 220,175  L 160,230  L 30,230 Z"
-            fill="#F7F6F2" stroke="#1A1A1C" stroke-width="3"/>
-      <!-- linha de centro / seta de fluxo -->
-      <line x1="40" y1="160" x2="440" y2="160" stroke="#8A8F98" stroke-width="1.5" stroke-dasharray="6,5"/>
-      <polygon points="440,160 425,152 425,168" fill="#8A8F98"/>
-      <text x="230" y="145" text-anchor="middle" font-size="13" fill="#8A8F98" font-family="monospace">fluxo</text>
-
-      <!-- partículas de fluxo animadas (velocidade = vazão real, via JS) -->
-      <g id="fluxoParticulas" style="opacity:0; transition:opacity .4s;">
-        <circle class="fluxo-particula" cx="60"  cy="160" r="4.5" fill="#0E6A8A"/>
-        <circle class="fluxo-particula" cx="140" cy="160" r="4.5" fill="#0E6A8A"/>
-        <circle class="fluxo-particula" cx="220" cy="160" r="4.5" fill="#0E6A8A"/>
-        <circle class="fluxo-particula" cx="300" cy="160" r="4.5" fill="#0E6A8A"/>
-        <circle class="fluxo-particula" cx="380" cy="160" r="4.5" fill="#0E6A8A"/>
-      </g>
-
-      <!-- tap S1 (entrada, D1) -->
-      <line x1="95" y1="90" x2="95" y2="45" stroke="#1A1A1C" stroke-width="2.5"/>
-      <rect x="65" y="14" width="60" height="32" rx="6" fill="#0E6A8A" stroke="#1A1A1C" stroke-width="2"/>
-      <text x="95" y="35" text-anchor="middle" font-size="15" fill="#F5F5F0" font-weight="bold" font-family="monospace">S1</text>
-
-      <!-- tap S2 (garganta, D2) -->
-      <line x1="240" y1="145" x2="240" y2="45" stroke="#1A1A1C" stroke-width="2.5"/>
-      <rect x="210" y="14" width="60" height="32" rx="6" fill="#0E6A8A" stroke="#1A1A1C" stroke-width="2"/>
-      <text x="240" y="35" text-anchor="middle" font-size="15" fill="#F5F5F0" font-weight="bold" font-family="monospace">S2</text>
-
-      <!-- cota D1 (entrada) -->
-      <line x1="30" y1="255" x2="160" y2="255" stroke="#1A1A1C" stroke-width="1.2"/>
-      <line x1="30" y1="248" x2="30" y2="262" stroke="#1A1A1C" stroke-width="1.2"/>
-      <line x1="160" y1="248" x2="160" y2="262" stroke="#1A1A1C" stroke-width="1.2"/>
-      <text x="95" y="275" text-anchor="middle" font-size="15" fill="#1A1A1C" font-weight="bold" font-family="monospace">D1 = 10mm</text>
-
-      <!-- cota D2 (garganta) -->
-      <line x1="220" y1="185" x2="260" y2="185" stroke="#1A1A1C" stroke-width="1.2"/>
-      <line x1="220" y1="178" x2="220" y2="192" stroke="#1A1A1C" stroke-width="1.2"/>
-      <line x1="260" y1="178" x2="260" y2="192" stroke="#1A1A1C" stroke-width="1.2"/>
-      <text x="240" y="300" text-anchor="middle" font-size="15" fill="#1A1A1C" font-weight="bold" font-family="monospace">D2 = 3mm*</text>
-
-      <!-- rotulos entrada/saida -->
-      <text x="35" y="80" font-size="12" fill="#8A8F98" font-family="monospace">entrada</text>
-      <text x="400" y="80" font-size="12" fill="#8A8F98" font-family="monospace">saída</text>
+  <div class="alarm-bar" id="alarmBar">
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2.5 L23 21.5 H1 Z" fill="#fff"/>
+      <rect x="10.8" y="8.5" width="2.4" height="7" rx="1" fill="#C23B22"/>
+      <circle cx="12" cy="18.2" r="1.4" fill="#C23B22"/>
     </svg>
-    <div class="sim-note">
-      * D2 pendente de ajuste manual no firmware (valor mostrado é o intermediário
-      combinado, ~3mm — atualizar aqui se o valor final ficar diferente).
-      S1 mede a pressão na entrada (Ø10mm); S2 mede na garganta, o ponto mais
-      estreito do Venturi. A diferença entre as duas leituras (ΔP = S1−S2) é o
-      que alimenta o cálculo de vazão.
-    </div>
+    <span id="alarmText">SOBREPRESSÃO</span>
+    <button id="muteBtn">Silenciar</button>
   </div>
 
+  <div class="gauges">
+    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas></div>
+    <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
   </div>
 
   <div class="footer-note">
-    Toque em <strong>Conectar</strong> para parear via Bluetooth com o dispositivo.<br>
-    Requer Chrome no Android e conexão HTTPS.
+    Ligue o ESP32 na USB e clique em <strong>Conectar</strong> para escolher a porta COM.<br>
+    Requer Chrome ou Edge no computador (Web Serial). Velocidade: <code>115200</code> baud.
   </div>
 
 <script>
-/* ============ CONFIG BLE (ajustar para bater com o firmware do ESP32) ============ */
-const SERVICE_UUID = 'a55d1a00-1000-4000-8000-00805f9b34fb';
-const CHAR_UUID    = 'a55d1a01-1000-4000-8000-00805f9b34fb';
-/* payload esperado na characteristic (28 bytes, little-endian, 7x float32):
-   bytes  0-3  -> P1        (mmHg)
-   bytes  4-7  -> P2        (mmHg)
-   bytes  8-11 -> Vazão     (L/min, calculada)
-   bytes 12-15 -> Tensão    (V)
-   bytes 16-19 -> Taxa BLE  (Hz)
-   bytes 20-23 -> Taxa amostragem do sensor (Hz)
-   bytes 24-27 -> Temperatura Venturi (°C, simulada)                */
+/* ============ PROTOCOLO (igual nos dois trechos: insuflador->ESP32 e ESP32->PC) ============
+   Quadro de 8 bytes:
+     [0]    0xA5            byte de sincronismo
+     [1..2] P1     int16  little-endian, em 0,1 mmHg   (ex.: 253 = 25,3 mmHg)
+     [3..4] P2     int16  little-endian, em 0,1 mmHg
+     [5..6] Vazão  uint16 little-endian, em 0,1 L/min
+     [7]    checksum = XOR dos bytes 1 a 6
+   O leitor procura 0xA5, confere o checksum e, se falhar, descarta 1 byte e
+   procura de novo (isso também ignora as mensagens de boot do ESP32). */
+const BAUD = 115200;
+const SYNC = 0xA5, FRAME_LEN = 8;
+const LIMITE_ALARME_MMHG  = 100;   // dispara acima disto (P1 ou P2)
+const LIMITE_REARME_MMHG  = 99;    // histerese para desligar
+const TIMEOUT_DADOS_MS    = 1000;  // sem quadro válido por 1 s -> "Sem dados"
 
-/* ============ CONFIG DOS GAUGES ============ */
+/* ============ CONFIG DOS MANÔMETROS ============ */
 const GAUGE_CONFIGS = {
-  sensor1: {
-    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'PRESSÃO S1',
+  p1: {
+    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'PRESSÃO P1',
     zones:[[0,30,'var(--green)'],[30,60,'var(--yellow)'],[60,100,'var(--red)']]
   },
-  sensor2: {
-    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'PRESSÃO S2',
+  p2: {
+    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'PRESSÃO P2',
     zones:[[0,30,'var(--green)'],[30,60,'var(--yellow)'],[60,100,'var(--red)']]
   },
   vazao: {
@@ -445,32 +178,6 @@ const GAUGE_CONFIGS = {
 };
 
 const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name.replace('var(','').replace(')','')).trim();
-
-/* ============ MODELO: temperatura estimada no Venturi a partir da pressão de entrada ============
-   Curva de saturação real do CO2 (ajuste polinomial, P em bar -> T do cilindro em °C),
-   derivada de dados termodinâmicos reais (equação de estado do CO2).
-   Válida aproximadamente entre 20 e 75 bar. */
-const CO2_SAT_COEFFS = [8.05875389e-05, -1.89700005e-02, 2.11707239e+00, -5.41877042e+01];
-function tCilindroFromPressao(pBar){
-  const [a,b,c,d] = CO2_SAT_COEFFS;
-  return a*pBar**3 + b*pBar**2 + c*pBar + d;
-}
-
-const CO2_T_TRIPLO_C = -56.6;         // ponto triplo do CO2 (limite teórico de resfriamento adiabático)
-// Fator de recuperação térmica NA POSIÇÃO DO VENTURI (não no redutor).
-// Recalibrado a partir de observação real: geada aparece só no corpo do redutor,
-// não chega no Venturi -> o gás reaquece bastante entre os dois pontos
-// (tubulação/manifold em contato com o ambiente).
-const FATOR_RECUPERACAO = 0.93;
-const INCERTEZA_FATOR   = 0.15;       // incerteza assumida (estimativa qualitativa, sem medição real)
-
-function estimarTemperaturaVenturi(pBar){
-  const tCilindro = tCilindroFromPressao(pBar);
-  const deltaTTeorico = tCilindro - CO2_T_TRIPLO_C;      // resfriamento adiabático máximo teórico
-  const tVenturi = tCilindro - (1 - FATOR_RECUPERACAO) * deltaTTeorico;
-  const erroPercent = (INCERTEZA_FATOR / FATOR_RECUPERACAO) * 100;
-  return { tCilindro, tVenturi, erroPercent };
-}
 function resolveColor(c){ return c.startsWith('var(') ? cssVar(c) : c; }
 
 const START_DEG = 135, SWEEP_DEG = 270;
@@ -486,7 +193,7 @@ class Gauge{
     this.cfg = cfg;
     this.size = canvas.width;
     this.display = cfg.min;   // valor mostrado (suavizado)
-    this.target  = cfg.min;   // valor alvo (vindo do BLE)
+    this.target  = cfg.min;   // valor alvo (vindo da serial, sem limitar)
     this.mode = 'startup';    // 'startup' | 'idle' | 'live'
     this.startTime = null;
   }
@@ -495,7 +202,7 @@ class Gauge{
     const ctx = this.ctx, S = this.size, cx = S/2, cy = S/2, cfg = this.cfg;
     ctx.clearRect(0,0,S,S);
 
-    // bezel duplo (aro externo + anel fino, como na referência) + face
+    // bezel duplo + face
     ctx.beginPath(); ctx.arc(cx,cy,S*0.485,0,7); ctx.fillStyle = cssVar('--panel'); ctx.fill();
     ctx.beginPath(); ctx.arc(cx,cy,S*0.465,0,7); ctx.fillStyle = cssVar('--face'); ctx.fill();
     ctx.lineWidth = S*0.004; ctx.strokeStyle = cssVar('--tick');
@@ -549,12 +256,12 @@ class Gauge{
     ctx.font = `800 ${Math.round(S*0.05)}px sans-serif`;
     ctx.fillText(cfg.label, cx, cy + S*0.365);
 
-    // status label (aguardando / ao vivo)
+    // status label
     ctx.font = `600 ${Math.round(S*0.024)}px monospace`;
     ctx.fillStyle = cssVar('--text-dim');
     ctx.fillText(statusLabel, cx, cy - S*0.20);
 
-    // ponteiro (cauda curta, para nunca alcançar o display digital abaixo do centro)
+    // ponteiro (para no fundo de escala se o valor passar do máximo)
     const ang = valueToAngleRad(value,cfg);
     const tipR = S*0.41, tailR = S*0.06, halfW = S*0.022;
     const perp = ang + Math.PI/2;
@@ -571,19 +278,18 @@ class Gauge{
     ctx.beginPath(); ctx.arc(cx,cy,S*0.028,0,7); ctx.fillStyle = cssVar('--hub-ring'); ctx.fill();
     ctx.beginPath(); ctx.arc(cx,cy,S*0.018,0,7); ctx.fillStyle = cssVar('--hub'); ctx.fill();
 
-    // chip digital (desenhado por cima do ponteiro de propósito — nunca fica "colado")
+    // chip digital (mostra o valor real, mesmo acima do fundo de escala)
     const chipW = S*0.24, chipH=S*0.075;
     const chipY = cy + S*0.19;
     ctx.fillStyle = tickColor;
     roundRect(ctx, cx-chipW/2, chipY, chipW, chipH, S*0.012);
     ctx.fill();
-    // "fantasma" dos segmentos apagados (efeito visor LCD real)
-    ctx.font = `bold ${Math.round(S*0.06)}px DSEG7, monospace`;
+    const txt = value.toFixed(1);
+    ctx.font = `bold ${Math.round(S*(txt.length > 4 ? 0.05 : 0.06))}px DSEG7, monospace`;
     ctx.fillStyle = 'rgba(245,245,240,0.12)';
-    ctx.fillText('88.8', cx, chipY + chipH/2 + S*0.002);
-    // valor real
+    ctx.fillText(txt.length > 4 ? '888.8' : '88.8', cx, chipY + chipH/2 + S*0.002);
     ctx.fillStyle = '#F5F5F0';
-    ctx.fillText(value.toFixed(1), cx, chipY + chipH/2 + S*0.002);
+    ctx.fillText(txt, cx, chipY + chipH/2 + S*0.002);
   }
 }
 
@@ -600,407 +306,217 @@ function roundRect(ctx,x,y,w,h,r){
 function easeInOutQuad(t){ return t<0.5 ? 2*t*t : 1-Math.pow(-2*t+2,2)/2; }
 
 /* ============ instâncias ============ */
-const gaugeSensor1 = new Gauge(document.getElementById('gaugeSensor1'), GAUGE_CONFIGS.sensor1);
-const gaugeSensor2 = new Gauge(document.getElementById('gaugeSensor2'), GAUGE_CONFIGS.sensor2);
-const gaugeVazao   = new Gauge(document.getElementById('gaugeVazao'),   GAUGE_CONFIGS.vazao);
-const gauges = [gaugeSensor1, gaugeSensor2, gaugeVazao];
+const gaugeP1    = new Gauge(document.getElementById('gaugeP1'),    GAUGE_CONFIGS.p1);
+const gaugeP2    = new Gauge(document.getElementById('gaugeP2'),    GAUGE_CONFIGS.p2);
+const gaugeVazao = new Gauge(document.getElementById('gaugeVazao'), GAUGE_CONFIGS.vazao);
+const gauges = [gaugeP1, gaugeP2, gaugeVazao];
 
-const STARTUP_TOTAL_MS = 3000; // 0 -> fundo de escala -> 0 em 3s no total
-let liveConnected = false;
+const STARTUP_TOTAL_MS = 3000; // autoteste: 0 -> fundo de escala -> 0 em 3 s
+let conectado = false;
 let anyDataReceived = false;
+let ultimoQuadroMs = 0;
+let quadrosNoSegundo = 0, taxaHz = 0;
 
 function setStatus(mode){
   const dot = document.getElementById('statusDot');
   const txt = document.getElementById('statusText');
   dot.className = 'dot ' + (mode==='live' ? 'live' : mode==='off' ? 'off' : 'wait');
-  txt.textContent = mode==='live' ? 'Ao vivo' : mode==='off' ? 'Desconectado' : mode==='startup' ? 'Iniciando' : 'Aguardando dados';
+  txt.textContent =
+    mode==='live'    ? `Ao vivo · ${taxaHz} Hz` :
+    mode==='off'     ? 'Desconectado' :
+    mode==='startup' ? 'Iniciando' :
+    mode==='nodata'  ? 'Conectado · sem dados' : 'Aguardando conexão';
 }
 
 function frame(ts){
+  const dadosFrescos = conectado && (performance.now() - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
   gauges.forEach(g=>{
     if(g.mode === 'startup'){
       if(g.startTime === null) g.startTime = ts;
       const elapsed = ts - g.startTime;
       const half = STARTUP_TOTAL_MS/2;
       let raw;
-      if(elapsed <= half){
-        raw = easeInOutQuad(elapsed/half);                 // 0 -> 1 (sobe ate fundo de escala)
-      } else if (elapsed <= STARTUP_TOTAL_MS){
-        raw = 1 - easeInOutQuad((elapsed-half)/half);       // 1 -> 0 (desce ate zero)
-      } else {
-        raw = 0;
-        g.mode = 'idle';
-      }
+      if(elapsed <= half)                 raw = easeInOutQuad(elapsed/half);
+      else if (elapsed <= STARTUP_TOTAL_MS) raw = 1 - easeInOutQuad((elapsed-half)/half);
+      else { raw = 0; g.mode = conectado ? 'live' : 'idle'; }
       g.display = g.cfg.min + raw * (g.cfg.max - g.cfg.min);
       g.draw(g.display, 'AUTOTESTE');
-    } else if (g.mode === 'idle'){
-      g.display += (g.cfg.min - g.display) * 0.15;
-      g.draw(g.display, anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO DADOS');
-    } else { // live
-      g.display += (g.target - g.display) * 0.25; // suavização — mantém fluidez mesmo com pacotes BLE espaçados
+    } else if (g.mode === 'live' && dadosFrescos){
+      g.display += (g.target - g.display) * 0.25;   // suavização
       g.draw(g.display, 'AO VIVO');
+    } else {
+      // sem conexão ou sem dados: congela no último valor
+      g.draw(g.display, !conectado ? (anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO') : 'SEM DADOS');
     }
   });
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
 setStatus('startup');
-setTimeout(()=>{ if(!liveConnected) setStatus('idle'); }, STARTUP_TOTAL_MS+50);
+setTimeout(()=>{ if(!conectado) setStatus('idle'); }, STARTUP_TOTAL_MS+50);
 
-/* ============ Web Bluetooth ============ */
+// taxa de quadros e detecção de "sem dados"
+setInterval(()=>{
+  taxaHz = quadrosNoSegundo; quadrosNoSegundo = 0;
+  if(!conectado) return;
+  const fresco = (performance.now() - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
+  setStatus(fresco ? 'live' : 'nodata');
+  if(!fresco) avaliarAlarme(0, 0);   // sem dado real não mantém alarme
+}, 1000);
+
+/* ============ Parser do protocolo ============ */
+const rxBuf = [];
+function processarBytes(bytes){
+  for(const b of bytes) rxBuf.push(b);
+  while(rxBuf.length >= FRAME_LEN){
+    if(rxBuf[0] !== SYNC){ rxBuf.shift(); continue; }
+    let cs = 0;
+    for(let i=1;i<=6;i++) cs ^= rxBuf[i];
+    if(cs !== rxBuf[7]){ rxBuf.shift(); continue; }   // checksum errado: ressincroniza
+    const q = rxBuf.splice(0, FRAME_LEN);
+    const dv = new DataView(new Uint8Array(q).buffer);
+    onQuadro(dv.getInt16(1,true)/10, dv.getInt16(3,true)/10, dv.getUint16(5,true)/10);
+  }
+  if(rxBuf.length > 256) rxBuf.splice(0, rxBuf.length - FRAME_LEN);
+}
+
+function onQuadro(p1, p2, vazao){
+  anyDataReceived = true;
+  ultimoQuadroMs = performance.now();
+  quadrosNoSegundo++;
+  gaugeP1.target = p1;
+  gaugeP2.target = p2;
+  gaugeVazao.target = vazao;
+  avaliarAlarme(p1, p2);
+}
+
+/* ============ Alarme de sobrepressão (P1 ou P2 > 100 mmHg) ============ */
+const alarmBar = document.getElementById('alarmBar');
+const alarmText = document.getElementById('alarmText');
+const muteBtn = document.getElementById('muteBtn');
+let alarmeAtivo = false, silenciado = false;
+let audioCtx = null, bipTimer = null;
+
+function avaliarAlarme(p1, p2){
+  const acimaP1 = alarmeAtivo ? p1 > LIMITE_REARME_MMHG : p1 > LIMITE_ALARME_MMHG;
+  const acimaP2 = alarmeAtivo ? p2 > LIMITE_REARME_MMHG : p2 > LIMITE_ALARME_MMHG;
+  const ativo = acimaP1 || acimaP2;
+  document.getElementById('cardP1').classList.toggle('alarm', acimaP1);
+  document.getElementById('cardP2').classList.toggle('alarm', acimaP2);
+  if(ativo){
+    const partes = [];
+    if(acimaP1) partes.push(`P1 ${p1.toFixed(1)}`);
+    if(acimaP2) partes.push(`P2 ${p2.toFixed(1)}`);
+    alarmText.textContent = `SOBREPRESSÃO > ${LIMITE_ALARME_MMHG} mmHg — ${partes.join(' · ')} mmHg`;
+  }
+  if(ativo === alarmeAtivo) return;
+  alarmeAtivo = ativo;
+  alarmBar.classList.toggle('active', ativo);
+  if(ativo){ iniciarBip(); }
+  else { pararBip(); silenciado = false; atualizarMute(); }
+}
+
+function bip(){
+  if(!audioCtx || silenciado) return;
+  const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
+  osc.type = 'square'; osc.frequency.value = 2400;
+  gain.gain.value = 0.15;
+  osc.connect(gain).connect(audioCtx.destination);
+  const t = audioCtx.currentTime;
+  osc.start(t); osc.stop(t + 0.18);
+}
+function iniciarBip(){ if(!bipTimer){ bip(); bipTimer = setInterval(bip, 400); } }
+function pararBip(){ clearInterval(bipTimer); bipTimer = null; }
+function atualizarMute(){
+  muteBtn.textContent = silenciado ? 'Som desligado' : 'Silenciar';
+  muteBtn.classList.toggle('muted', silenciado);
+}
+muteBtn.onclick = ()=>{ silenciado = !silenciado; atualizarMute(); };
+
+/* ============ Web Serial ============ */
 const connectBtn = document.getElementById('connectBtn');
-let bleDevice = null;
+let porta = null, leitor = null;
 
-async function connectBLE(){
-  if(!navigator.bluetooth){
-    alert('Web Bluetooth não disponível. Use Chrome no Android, via HTTPS.');
+async function conectar(){
+  if(!('serial' in navigator)){
+    alert('Web Serial não disponível. Use Chrome ou Edge no computador.');
     return;
   }
+  // o clique libera o áudio do navegador (necessário para o bipe)
+  if(!audioCtx){ try{ audioCtx = new (window.AudioContext || window.webkitAudioContext)(); }catch(e){} }
+  if(audioCtx && audioCtx.state === 'suspended') audioCtx.resume();
+
   try{
-    bleDevice = await navigator.bluetooth.requestDevice({
-      acceptAllDevices: true,
-      optionalServices: [SERVICE_UUID]
-    });
-    bleDevice.addEventListener('gattserverdisconnected', onDisconnected);
-    const server = await bleDevice.gatt.connect();
-    const service = await server.getPrimaryService(SERVICE_UUID);
-    const characteristic = await service.getCharacteristic(CHAR_UUID);
-    await characteristic.startNotifications();
-    characteristic.addEventListener('characteristicvaluechanged', onData);
-
-    liveConnected = true;
-    gauges.forEach(g=> g.mode = 'live');
-    setStatus('live');
-    connectBtn.textContent = 'Desconectar';
-    connectBtn.classList.add('disconnect');
-    connectBtn.onclick = disconnectBLE;
-
-    // reinicia o nível do cilindro cheio a cada nova conexão
-    gasConsumidoKg = 0;
-    atualizarNivelCilindro();
-    reiniciarParticulasFluxo();
+    porta = await navigator.serial.requestPort();
+    await porta.open({ baudRate: BAUD });
+    // DTR/RTS em nível que não reseta nem coloca o ESP32 em modo boot
+    try{ await porta.setSignals({ dataTerminalReady:false, requestToSend:false }); }catch(e){}
   }catch(err){
-    console.error(err);
-    if(err.name !== 'NotFoundError'){ alert('Falha ao conectar: ' + err.message); }
+    if(err.name !== 'NotFoundError') alert('Falha ao abrir a porta: ' + err.message);
+    porta = null;
+    return;
   }
+
+  conectado = true;
+  rxBuf.length = 0;
+  gauges.forEach(g=>{ if(g.mode !== 'startup') g.mode = 'live'; });
+  setStatus('nodata');
+  connectBtn.textContent = 'Desconectar';
+  connectBtn.classList.add('disconnect');
+  connectBtn.onclick = desconectar;
+  lerLoop();
 }
 
-function disconnectBLE(){
-  if(bleDevice && bleDevice.gatt.connected){ bleDevice.gatt.disconnect(); }
+async function lerLoop(){
+  try{
+    while(porta && porta.readable && conectado){
+      leitor = porta.readable.getReader();
+      try{
+        while(true){
+          const { value, done } = await leitor.read();
+          if(done) break;
+          if(value) processarBytes(value);
+        }
+      } finally {
+        leitor.releaseLock();
+        leitor = null;
+      }
+    }
+  }catch(err){
+    console.error(err);   // cabo removido etc.
+  }
+  await fecharPorta();
+  aoDesconectar();
 }
 
-function onDisconnected(){
-  liveConnected = false;
-  gauges.forEach(g=> g.mode = 'idle');
+async function desconectar(){
+  conectado = false;
+  if(leitor){ try{ await leitor.cancel(); }catch(e){} }
+}
+
+async function fecharPorta(){
+  if(porta){ try{ await porta.close(); }catch(e){} }
+  porta = null;
+}
+
+function aoDesconectar(){
+  conectado = false;
+  gauges.forEach(g=>{ if(g.mode !== 'startup') g.mode = 'idle'; });
+  avaliarAlarme(0, 0);
   setStatus('off');
   connectBtn.textContent = 'Conectar';
   connectBtn.classList.remove('disconnect');
-  connectBtn.onclick = connectBLE;
-
-  // apaga o indicador de nível ao desconectar (sem dado real, não mostra nada)
-  ledVerdeEl.classList.remove('lit');
-  ledAmareloEl.classList.remove('lit');
-  ledVermelhoEl.classList.remove('lit');
-  nivelPercentEl.textContent = '--%';
+  connectBtn.onclick = conectar;
 }
 
-function onData(event){
-  anyDataReceived = true;
-  const dv = event.target.value; // DataView
-  const p1          = dv.getFloat32(0,  true); // little-endian
-  const p2          = dv.getFloat32(4,  true);
-  const vazao       = dv.getFloat32(8,  true);
-  const tensao      = dv.getFloat32(12, true);
-  const bleHz       = dv.getFloat32(16, true);
-  const sensorHz    = dv.getFloat32(20, true);
-  const tempVenturi = dv.getFloat32(24, true);
-
-  gaugeSensor1.target = Math.max(gaugeSensor1.cfg.min, Math.min(gaugeSensor1.cfg.max, p1));
-  gaugeSensor2.target = Math.max(gaugeSensor2.cfg.min, Math.min(gaugeSensor2.cfg.max, p2));
-  gaugeVazao.target   = Math.max(gaugeVazao.cfg.min,   Math.min(gaugeVazao.cfg.max, vazao));
-
-  document.getElementById('infoVoltage').textContent     = tensao.toFixed(2) + ' V';
-  document.getElementById('infoBleHz').textContent       = bleHz.toFixed(1) + ' Hz';
-  document.getElementById('infoSensorHz').textContent    = sensorHz.toFixed(1) + ' Hz';
-  document.getElementById('infoTempVenturi').textContent = tempVenturi.toFixed(1) + ' °C';
+if('serial' in navigator){
+  navigator.serial.addEventListener('disconnect', (e)=>{ if(e.target === porta) desconectar(); });
 }
+connectBtn.onclick = conectar;
 
-/* ============ Simulador de temperatura (independente do BLE, roda no navegador) ============ */
-const simSlider   = document.getElementById('simPressaoEntrada');
-const simNumber   = document.getElementById('simPressaoEntradaNum');
-const simTempCilindroEl = document.getElementById('simTempCilindro');
-const simTempVenturiEl  = document.getElementById('simTempVenturi');
-const simErroEl         = document.getElementById('simErro');
-
-function atualizarSimulador(pBar){
-  const { tCilindro, tVenturi, erroPercent } = estimarTemperaturaVenturi(pBar);
-  simTempCilindroEl.textContent = tCilindro.toFixed(1) + ' °C';
-  simTempVenturiEl.textContent  = tVenturi.toFixed(1) + ' °C';
-  simErroEl.textContent = '± ' + erroPercent.toFixed(0) + ' %';
-}
-
-simSlider.addEventListener('input', () => {
-  simNumber.value = simSlider.value;
-  atualizarSimulador(parseFloat(simSlider.value));
-});
-simNumber.addEventListener('input', () => {
-  const v = Math.max(20, Math.min(75, parseFloat(simNumber.value) || 60));
-  simSlider.value = v;
-  atualizarSimulador(v);
-});
-atualizarSimulador(parseFloat(simSlider.value));
-
-/* ============ Simulador: resfriamento evaporativo do cilindro em uso ============
-   Balanço de energia no CO2 líquido: m*cp*dT/dt = h*A*(Tamb-T) - mdot*L(T)
-   Propriedades reais do CO2 (tabela, interpolação linear), de -20°C a 25°C. */
-const CO2_PROP_TABLE = [
-  // [T_C, L_Jkg, cp_liq_JkgK]
-  [ 25, 119600, 6467],
-  [ 20, 152000, 4264],
-  [ 15, 176600, 3436],
-  [ 10, 197200, 2998],
-  [  5, 215000, 2727],
-  [  0, 230900, 2542],
-  [ -5, 245300, 2408],
-  [-10, 258600, 2307],
-  [-15, 270900, 2228],
-  [-20, 282400, 2165],
-].reverse(); // ordena de -20 a 25 para interpolação crescente
-
-function interpolarPropriedade(tC, idx){
-  if (tC <= CO2_PROP_TABLE[0][0]) return CO2_PROP_TABLE[0][idx];
-  const last = CO2_PROP_TABLE.length - 1;
-  if (tC >= CO2_PROP_TABLE[last][0]) return CO2_PROP_TABLE[last][idx];
-  for (let i=0; i<last; i++){
-    const [t0] = CO2_PROP_TABLE[i], [t1] = CO2_PROP_TABLE[i+1];
-    if (tC >= t0 && tC <= t1){
-      const frac = (tC - t0) / (t1 - t0);
-      return CO2_PROP_TABLE[i][idx] + frac * (CO2_PROP_TABLE[i+1][idx] - CO2_PROP_TABLE[i][idx]);
-    }
-  }
-  return CO2_PROP_TABLE[last][idx];
-}
-const latenteL   = (tC) => interpolarPropriedade(tC, 1);   // J/kg
-const cpLiquido  = (tC) => interpolarPropriedade(tC, 2);   // J/kg.K
-
-// ---- geometria do cilindro: escalada a partir da massa (kg de CO2 líquido),
-// assumindo proporção altura/diâmetro constante (~3.57, como um cilindro típico
-// 140mm Ø x 500mm) e densidade média do CO2 líquido (~800 kg/m3 perto de 20°C) ----
-const RAZAO_ALTURA_DIAMETRO = 3.57;
-const RHO_LIQ_MEDIO_KGM3    = 800;
-const H_CONVECCAO_WM2K      = 8.0;      // convecção natural, ar parado
-const RHO_GAS_SAIDA         = 1.799;    // kg/m3, para converter L/min -> kg/s
-
-function areaCilindro(massaKg){
-  const volume = massaKg / RHO_LIQ_MEDIO_KGM3;                      // m3
-  const diametro = Math.cbrt((4*volume)/(RAZAO_ALTURA_DIAMETRO*Math.PI));
-  const altura = RAZAO_ALTURA_DIAMETRO * diametro;
-  return Math.PI*diametro*altura + 2*Math.PI*(diametro/2)**2;       // m2
-}
-
-function simularResfriamentoCilindro(vazaoLmin, tAmbC, massaKg, duracaoS=3600, dtS=1){
-  const mdot = (vazaoLmin/1000/60) * RHO_GAS_SAIDA;   // kg/s
-  const area = areaCilindro(massaKg);
-  let T = tAmbC;                                      // começa em equilíbrio com ambiente
-  const pontos = [{t:0, T}];
-  let estabilizou = null;
-  for (let t=dtS; t<=duracaoS; t+=dtS){
-    const L  = latenteL(T);
-    const cp = cpLiquido(T);
-    const Qin  = H_CONVECCAO_WM2K * area * (tAmbC - T);
-    const Qout = mdot * L;
-    const dT = (Qin - Qout) / (massaKg * cp) * dtS;
-    T += dT;
-    pontos.push({t, T});
-    if (estabilizou === null && Math.abs(dT/dtS) < 0.0005) estabilizou = t;
-  }
-  return { pontos, estabilizou };
-}
-
-function desenharGraficoResfriamento(pontos, estabilizouS){
-  const canvas = document.getElementById('chartResfriamento');
-  const ctx = canvas.getContext('2d');
-  const W = canvas.width, H = canvas.height;
-  ctx.clearRect(0,0,W,H);
-
-  const padL=55, padR=20, padT=20, padB=40;
-  const plotW = W-padL-padR, plotH = H-padT-padB;
-
-  const ts = pontos.map(p=>p.t/60); // minutos
-  const Ts = pontos.map(p=>p.T);
-  const tMax = ts[ts.length-1];
-  const TMin = Math.min(...Ts)-2, TMax = Math.max(...Ts)+2;
-
-  const x = (tMin_)=> padL + (tMin_/tMax)*plotW;
-  const y = (tempC)=> padT + (1-(tempC-TMin)/(TMax-TMin))*plotH;
-
-  // grid + eixos
-  ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth=1;
-  ctx.font = '11px monospace'; ctx.fillStyle = cssVar('--text-dim');
-  const nY=5;
-  for(let i=0;i<=nY;i++){
-    const val = TMin + (TMax-TMin)*i/nY;
-    const yy = y(val);
-    ctx.beginPath(); ctx.moveTo(padL,yy); ctx.lineTo(W-padR,yy); ctx.stroke();
-    ctx.fillText(val.toFixed(0)+'°C', 6, yy+4);
-  }
-  const nX=6;
-  for(let i=0;i<=nX;i++){
-    const val = tMax*i/nX;
-    const xx = x(val);
-    ctx.fillText(val.toFixed(0)+'min', xx-14, H-padB+16);
-  }
-
-  // linha da temperatura
-  ctx.beginPath();
-  ctx.strokeStyle = cssVar('--accent'); ctx.lineWidth=2.5;
-  ts.forEach((tm,i)=>{
-    const px=x(tm), py=y(Ts[i]);
-    if(i===0) ctx.moveTo(px,py); else ctx.lineTo(px,py);
-  });
-  ctx.stroke();
-
-  // marca de estabilização
-  if (estabilizouS !== null){
-    const xx = x(estabilizouS/60);
-    ctx.strokeStyle = 'rgba(255,255,255,0.3)'; ctx.setLineDash([4,4]);
-    ctx.beginPath(); ctx.moveTo(xx,padT); ctx.lineTo(xx,H-padB); ctx.stroke();
-    ctx.setLineDash([]);
-  }
-}
-
-const simVazaoAtualEl   = document.getElementById('simVazaoAtual');
-const simTempAmbEl      = document.getElementById('simTempAmbiente');
-const simTempAmbNumEl   = document.getElementById('simTempAmbienteNum');
-const simMassaEl        = document.getElementById('simMassaCilindro');
-const simMassaNumEl     = document.getElementById('simMassaCilindroNum');
-const simTempEstavelEl  = document.getElementById('simTempEstavel');
-const simTempoEstavelEl = document.getElementById('simTempoEstavel');
-
-// média móvel da vazão — evita que picos aleatórios instantâneos (ex: firmware
-// de teste, que sorteia valores a cada 0.5s) distorçam a projeção de 60 minutos
-let vazaoMediaMovel = 0;
-const VAZAO_SUAVIZACAO = 0.03; // quanto menor, mais lenta/estável a média
-
-function atualizarResfriamento(){
-  vazaoMediaMovel += (gaugeVazao.display - vazaoMediaMovel) * VAZAO_SUAVIZACAO;
-  const vazao = vazaoMediaMovel;
-  const tAmb  = parseFloat(simTempAmbEl.value);
-  const massa = parseFloat(simMassaEl.value);
-  simVazaoAtualEl.textContent = vazao.toFixed(1) + ' L/min (média)';
-  const { pontos, estabilizou } = simularResfriamentoCilindro(vazao, tAmb, massa);
-  desenharGraficoResfriamento(pontos, estabilizou);
-  simTempEstavelEl.textContent = pontos[pontos.length-1].T.toFixed(1) + ' °C';
-  simTempoEstavelEl.textContent = estabilizou !== null ? (estabilizou/60).toFixed(0) + ' min' : '> 60 min';
-}
-
-simTempAmbEl.addEventListener('input', ()=>{ simTempAmbNumEl.value = simTempAmbEl.value; atualizarResfriamento(); });
-simTempAmbNumEl.addEventListener('input', ()=>{
-  const v = Math.max(15, Math.min(30, parseFloat(simTempAmbNumEl.value) || 22));
-  simTempAmbEl.value = v; atualizarResfriamento();
-});
-simMassaEl.addEventListener('input', ()=>{ simMassaNumEl.value = simMassaEl.value; atualizarResfriamento(); });
-simMassaNumEl.addEventListener('input', ()=>{
-  const v = Math.max(1, Math.min(30, parseFloat(simMassaNumEl.value) || 5));
-  simMassaEl.value = v; atualizarResfriamento();
-});
-atualizarResfriamento();
-// mantém o gráfico sincronizado com o valor ao vivo do manômetro de vazão
-setInterval(atualizarResfriamento, 1000);
-
-/* ============ Nível do cilindro: integração real da vazão ao longo do tempo ============
-   Consome massa de CO2 conforme a vazão medida (não é simulado à parte — soma de verdade
-   o volume que passou pelo Venturi, convertido em massa via a densidade do gás na saída).
-   Usa a mesma capacidade do cilindro (kg) configurada no simulador de resfriamento acima
-   como referência de escala cheia. */
-let gasConsumidoKg = 0;
-const ledVermelhoEl   = document.getElementById('ledVermelho');
-const ledAmareloEl    = document.getElementById('ledAmarelo');
-const ledVerdeEl      = document.getElementById('ledVerde');
-const nivelPercentEl  = document.getElementById('nivelPercentual');
-
-function atualizarNivelCilindro(){
-  if(!liveConnected){
-    ledVerdeEl.classList.remove('lit');
-    ledAmareloEl.classList.remove('lit');
-    ledVermelhoEl.classList.remove('lit');
-    nivelPercentEl.textContent = '--%';
-    return;
-  }
-  const vazaoLmin    = gaugeVazao.display;                 // vazão real instantânea (L/min)
-  const capacidadeKg = parseFloat(simMassaEl.value);
-  const litrosNesteSeg = vazaoLmin / 60;                   // L/min -> L/s (tick de 1s)
-  const kgNesteSeg      = (litrosNesteSeg / 1000) * RHO_GAS_SAIDA;
-  gasConsumidoKg = Math.min(capacidadeKg, gasConsumidoKg + kgNesteSeg);
-
-  const restanteKg   = Math.max(0, capacidadeKg - gasConsumidoKg);
-  const percentual   = (restanteKg / capacidadeKg) * 100;
-
-  ledVerdeEl.classList.toggle('lit',    percentual > 60);
-  ledAmareloEl.classList.toggle('lit',  percentual <= 60 && percentual > 20);
-  ledVermelhoEl.classList.toggle('lit', percentual <= 20);
-  nivelPercentEl.textContent = percentual.toFixed(0) + '%';
-}
-setInterval(atualizarNivelCilindro, 1000);
-atualizarNivelCilindro();
-
-/* ============ Animação das partículas de fluxo no diagrama do Venturi ============
-   Velocidade base proporcional à vazão real (gaugeVazao.display). Além disso,
-   as partículas aceleram visualmente ao passar pela garganta do tubo (x entre
-   160 e 320 no SVG) — o mesmo efeito físico real do Venturi: a velocidade
-   aumenta onde a área da seção transversal diminui (equação da continuidade). */
-const fluxoParticulasEls = document.querySelectorAll('.fluxo-particula');
-const fluxoGrupoEl = document.getElementById('fluxoParticulas');
-const FLUXO_X_MIN = 40, FLUXO_X_MAX = 440;
-const FLUXO_X_INICIAIS = [60, 140, 220, 300, 380];   // posições de reinício (espaçadas)
-const GARGANTA_X_MIN = 160, GARGANTA_X_MAX = 320, GARGANTA_PICO_X = 240;
-const FLUXO_DT_MAX_SEG = 0.1;   // limita o passo de tempo (evita saltos após aba em 2º plano)
-
-function multiplicadorLocal(x){
-  // 1.0 fora da região de estrangulamento, sobe até ~2.8x perto da garganta (x=240)
-  if (x < GARGANTA_X_MIN || x > GARGANTA_X_MAX) return 1.0;
-  const dist = Math.abs(x - GARGANTA_PICO_X);
-  const meiaFaixa = (GARGANTA_X_MAX - GARGANTA_X_MIN) / 2;
-  const frac = 1 - (dist / meiaFaixa);           // 0 nas bordas, 1 no centro
-  return 1.0 + frac * 1.8;
-}
-
-function reiniciarParticulasFluxo(){
-  fluxoParticulasEls.forEach((el, i) => el.setAttribute('cx', FLUXO_X_INICIAIS[i]));
-}
-
-let fluxoUltimoTs = null;
-function animarFluxo(ts){
-  if (fluxoUltimoTs === null) fluxoUltimoTs = ts;
-  let dtSeg = (ts - fluxoUltimoTs) / 1000;
-  dtSeg = Math.min(dtSeg, FLUXO_DT_MAX_SEG);   // nunca deixa o passo disparar (aba em 2º plano etc.)
-  fluxoUltimoTs = ts;
-
-  fluxoGrupoEl.style.opacity = liveConnected ? '1' : '0';
-
-  if (liveConnected) {
-    const vazao = gaugeVazao.display;                     // 0-50 L/min
-    const velBasePxSeg = 18 + vazao * 4.2;                 // parado (quase) a 0, ~228px/s a 50L/min
-
-    fluxoParticulasEls.forEach(el => {
-      let x = parseFloat(el.getAttribute('cx'));
-      x += velBasePxSeg * multiplicadorLocal(x) * dtSeg;
-      if (x > FLUXO_X_MAX) x = FLUXO_X_MIN;                 // volta pro início (loop)
-      el.setAttribute('cx', x.toFixed(1));
-    });
-  }
-
-  requestAnimationFrame(animarFluxo);
-}
-requestAnimationFrame(animarFluxo);
-
-connectBtn.onclick = connectBLE;
-
-/* registra service worker (necessário para instalação como PWA) */
-if('serviceWorker' in navigator){
-  window.addEventListener('load', ()=>{
-    navigator.serviceWorker.register('sw.js').catch(()=>{});
-  });
+/* service worker (permite instalar como app no Chrome/Edge) */
+if('serviceWorker' in navigator && location.protocol.startsWith('http')){
+  window.addEventListener('load', ()=>{ navigator.serviceWorker.register('sw.js').catch(()=>{}); });
 }
 </script>
 </body>

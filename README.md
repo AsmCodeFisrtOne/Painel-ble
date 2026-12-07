@@ -1,83 +1,56 @@
-# Painel BLE — Pressão e Vazão
+# Painel Serial — P1 / P2 / Vazão (r15)
 
-## O que tem aqui
-- `index.html` — app principal (2 manômetros analógicos em Canvas + Bluetooth)
-- `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png` — necessários para instalar como app no Android
-
-## Comportamento
-1. Ao abrir, os dois ponteiros fazem um autoteste: sobem até o fundo de escala e voltam a zero em **3 segundos** no total.
-2. Depois disso ficam em zero com o status "Aguardando dados".
-3. Ao tocar em **Conectar**, abre o seletor de dispositivos Bluetooth do Android.
-4. Assim que a característica BLE notificar, os ponteiros passam a seguir os valores em tempo real (status "Ao vivo").
-5. Se a conexão cair, os ponteiros congelam no último valor e o status muda para "Desconectado".
-
-## IMPORTANTE: por que precisa de HTTPS
-O Web Bluetooth só funciona em **contexto seguro** (HTTPS ou `localhost`). Abrir o `index.html` direto do armazenamento do celular (`file://`) ou de um servidor HTTP comum **não funciona** — o Bluetooth fica bloqueado pelo navegador.
-
-### Forma mais simples de publicar (grátis, HTTPS automático)
-1. Crie um repositório novo no GitHub e suba estes arquivos.
-2. Vá em **Settings → Pages**, escolha a branch principal, salve.
-3. O GitHub te dá uma URL tipo `https://seu-usuario.github.io/seu-repo/`.
-4. Abra essa URL no **Chrome do Android**.
-5. Toque no menu (⋮) → **"Instalar aplicativo"** (ou vai aparecer um banner automático) — isso cria o ícone na tela do celular, abrindo em tela cheia como um app nativo.
-
-Alternativas igualmente válidas: Netlify Drop (arrasta a pasta e já publica com HTTPS) ou Vercel.
-
-## Estrutura BLE esperada (GATT)
+Painel com 3 manômetros (Pressão P1, Pressão P2, Vazão) que lê os dados do insuflador pela USB do PC.
 
 ```
-Service UUID:        a55d1a00-1000-4000-8000-00805f9b34fb
-Characteristic UUID: a55d1a01-1000-4000-8000-00805f9b34fb
-Propriedade:          NOTIFY
-Payload:              8 bytes
-  bytes 0-3  -> float32 little-endian = pressão (mmHg)
-  bytes 4-7  -> float32 little-endian = vazão   (L/min)
+Placa do insuflador (STM32) --UART 115200--> ESP32 NodeMCU (GPIO16/RX2)
+ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 ```
 
-Ajuste os UUIDs no topo do `index.html` (`SERVICE_UUID` / `CHAR_UUID`) se preferir usar outros.
+## Arquivos
+- `index.html` — painel (manômetros em Canvas, Web Serial, alarme)
+- `manifest.json`, `sw.js`, `icon.svg` — permitem instalar como app no Chrome/Edge
+- `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
+- `firmware/stm32_envio/painel_serial.c/.h` — rotina de envio no STM32 (HAL)
 
-## Exemplo de firmware ESP32 (Arduino, biblioteca BLE nativa)
+## Protocolo (8 bytes, igual nos dois trechos)
 
-```cpp
-#include <BLEDevice.h>
-#include <BLEServer.h>
-#include <BLEUtils.h>
-#include <BLE2902.h>
+| Byte | Conteúdo | Formato |
+|---|---|---|
+| 0 | `0xA5` | sincronismo |
+| 1–2 | P1 | int16 little-endian, 0,1 mmHg (253 = 25,3 mmHg) |
+| 3–4 | P2 | int16 little-endian, 0,1 mmHg |
+| 5–6 | Vazão | uint16 little-endian, 0,1 L/min |
+| 7 | checksum | XOR dos bytes 1 a 6 |
 
-#define SERVICE_UUID       "a55d1a00-1000-4000-8000-00805f9b34fb"
-#define CHARACTERISTIC_UUID "a55d1a01-1000-4000-8000-00805f9b34fb"
+Exemplo: P1 = 25,3, P2 = 12,0, Vazão = 30,5 → `A5 FD 00 78 00 31 01 B5`
 
-BLECharacteristic *pChar;
+Taxa sugerida: 50 Hz (400 bytes/s, folga enorme em 115200).
 
-void setup() {
-  BLEDevice::init("Painel-CO2");
-  BLEServer *pServer = BLEDevice::createServer();
-  BLEService *pService = pServer->createService(SERVICE_UUID);
+## Ligações
+- STM32 TX → GPIO16 (RX2) do ESP32
+- GND do insuflador → GND do ESP32 (obrigatório)
+- Os dois são 3,3 V: ligação direta, sem conversor de nível
+- USB do NodeMCU → PC
 
-  pChar = pService->createCharacteristic(
-      CHARACTERISTIC_UUID,
-      BLECharacteristic::PROPERTY_NOTIFY
-  );
-  pChar->addDescriptor(new BLE2902());
+## Painel
+- Abrir o `index.html` no **Chrome ou Edge do computador** (funciona direto do arquivo, `file://`, ou pelo GitHub Pages). Firefox e Safari não têm Web Serial.
+- Clicar em **Conectar** e escolher a porta COM do ESP32 (CP210x ou CH340).
+- Ao abrir, os ponteiros fazem o autoteste de 3 s.
+- Status: *Ao vivo · N Hz* (quadros válidos por segundo), *Conectado · sem dados* (nenhum quadro em 1 s) ou *Desconectado*.
+- **Alarme:** P1 ou P2 acima de 100 mmHg → faixa vermelha piscando no topo, o manômetro afetado pisca e o PC bipa. O botão **Silenciar** corta só o som. O alarme desliga quando a pressão volta para 99 mmHg ou menos. O ponteiro para no fundo de escala, mas o visor digital mostra o valor real (por exemplo, 112,4).
 
-  pService->start();
-  pServer->getAdvertising()->start();
-}
+## Teste sem o insuflador
+No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave. O ESP32 passa a gerar dados de teste a 50 Hz, e P1 sobe até 110 mmHg para disparar o alarme.
 
-void loop() {
-  float pressao = lerPressaoSensor();   // mmHg
-  float vazao    = lerVazaoSensor();    // L/min
-
-  uint8_t payload[8];
-  memcpy(payload,     &pressao, 4);
-  memcpy(payload + 4, &vazao,   4);
-
-  pChar->setValue(payload, 8);
-  pChar->notify();
-
-  delay(20); // ~50 Hz — ajuste conforme a estabilidade da conexão
-}
+## STM32
+1. No CubeMX, habilite a UART escolhida em 115200 8N1 **com interrupção global (NVIC)**.
+2. Copie `painel_serial.c` e `painel_serial.h` para `Core/Src` e `Core/Inc`.
+3. No `main.c`:
+```c
+#include "painel_serial.h"
+...
+PainelSerial_Init(&huart2);             /* depois do MX_USART2_UART_Init() */
+...
+PainelSerial_Enviar(p1, p2, vazao);     /* a cada 20 ms */
 ```
-
-## Sobre a velocidade de atualização
-O teto físico prático do BLE fica em torno de 30–60 Hz (connection interval de 15–30 ms). O app usa `requestAnimationFrame` com suavização exponencial, então o ponteiro se move fluido mesmo que os pacotes cheguem de forma um pouco irregular.
