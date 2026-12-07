@@ -1,8 +1,13 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r21
+  Rev: r22
   Changelog:
+    r22 - Gráfico vazão x ΔP com escala automática: o eixo do ΔP vai até onde
+          as curvas teórica e calibrada chegam ao topo da escala de vazão,
+          cobrindo também os pontos medidos e o ponto ao vivo (limite de
+          160 mmHg, a faixa do SP160); a vazão vai até 50 L/min ou mais, se
+          algum ponto passar disso. Marcações em passos redondos (1, 2, 5 x 10^n).
     r21 - Recalibrar tudo apaga TODOS os pontos: calibração completa e IPP3
           (a validação do IPP3 dependia da completa). O método volta para
           Completo e os pontos do IPP3 voltam ao padrão. D1, D2 e a fonte da
@@ -1063,6 +1068,15 @@ function ventAtualizarEstado(){
 
 /* ---- gráfico vazão x dP ---- */
 const COR_TEO = '#00a888', COR_CAL = '#e76624', COR_SUP = '#0B4A61';
+const GRAF_DP_LIMITE = 160;          // mmHg: faixa do SP160 em 80 inH2O (+-149)
+function passoRedondo(v){            // 1, 2 ou 5 x 10^n
+  const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e;
+  return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
+}
+function arredondarCima(v){          // próximo múltiplo de um passo redondo
+  const p = passoRedondo(v / 5);
+  return Math.ceil(v / p - 1e-9) * p;
+}
 let ventGraf = null;   // escalas do último desenho, para o cursor
 function ventDesenharGrafico(cursorX){
   const cv = document.getElementById('ventChart');
@@ -1075,24 +1089,36 @@ function ventDesenharGrafico(cursorX){
   const todos = VENT_PONTOS.map(n => venturi.pontos[n]).filter(Boolean);
   const rhoRef = pts.length ? pts.reduce((a,p)=>a+p.rho,0)/pts.length : densidadeCO2(0);
   const fK = ventCalibrado() ? ventFuncK() : null;
-  const dpMaxDados = Math.max(0, ...todos.map(p=>p.dp), ...pts.map(p=>p.dp),
-                              ventAoVivoOk() ? ventUltimoP1 - ventUltimoP2 : 0);
-  const xMax = Math.max(20, Math.ceil(dpMaxDados * 1.15 / 10) * 10);
-  const yMax = 50;
+  // ---- escala automática ----
+  const qMaxDados = Math.max(0, ...todos.map(p=>p.real), ...pts.map(p=>p.real));
+  const yMax = arredondarCima(Math.max(50, qMaxDados * 1.1));
+  const dpVivo = ventAoVivoOk() ? (ventUltimoP1 - ventUltimoP2) * rhoRef / densidadeCO2(ventUltimoP1) : 0;
+  const dpMaxDados = Math.max(0, ...todos.map(p => p.dp * rhoRef / p.rho), ...pts.map(p => p.dp * rhoRef / p.rho), dpVivo);
+  const dpTopo = (fn) => {           // ΔP em que a curva chega ao topo da escala (bisseção)
+    let a = 0, b = GRAF_DP_LIMITE;
+    if(!(fn(b) >= yMax)) return Number.isFinite(fn(b)) ? b : 0;
+    for(let i=0; i<50; i++){ const m = (a+b)/2; if(fn(m) >= yMax) b = m; else a = m; }
+    return b;
+  };
+  const fTeo = d => ventQTeorica(d, rhoRef);
+  const fCal = fK ? (d => d > 0 ? qDeK(fK(d), d, rhoRef) : 0) : null;
+  const xAlvo = Math.max(dpMaxDados * 1.12, dpTopo(fTeo), fCal ? dpTopo(fCal) : 0, 1);
+  const xMax = Math.min(arredondarCima(xAlvo), GRAF_DP_LIMITE);
   const X = v => pl + (v / xMax) * (W - pl - pr);
   const Y = v => H - pb - (v / yMax) * (H - pt - pb);
   ventGraf = { X, Y, xMax, yMax, pl, pr, pt, pb, W, H, rhoRef, fK };
 
   // grade e eixos
   ctx.font = '13px monospace'; ctx.lineWidth = 1;
-  for(let q=0; q<=yMax; q+=10){
+  const passoY = passoRedondo(yMax / 5), passoX = passoRedondo(xMax / 8);
+  const rot = (v, passo) => v.toFixed(Math.max(0, -Math.floor(Math.log10(passo) + 1e-9))).replace('.', ',');
+  for(let i=0, q=0; q<=yMax + 1e-9; i++, q = i*passoY){
     ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.beginPath(); ctx.moveTo(pl, Y(q)); ctx.lineTo(W-pr, Y(q)); ctx.stroke();
-    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(q), pl - 8, Y(q));
+    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(rot(q, passoY), pl - 8, Y(q));
   }
-  const passoX = xMax <= 40 ? 5 : xMax <= 100 ? 10 : 20;
-  for(let d=0; d<=xMax; d+=passoX){
+  for(let i=0, d=0; d<=xMax + 1e-9; i++, d = i*passoX){
     ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.moveTo(X(d), pt); ctx.lineTo(X(d), H-pb); ctx.stroke();
-    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(String(d), X(d), H - pb + 6);
+    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(rot(d, passoX), X(d), H - pb + 6);
   }
   ctx.fillStyle = '#F5F5F0'; ctx.font = '12px sans-serif';
   ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('ΔP = P1 − P2 (mmHg)', (pl + W - pr)/2, H - 4);
@@ -1107,8 +1133,9 @@ function ventDesenharGrafico(cursorX){
   const curva = (fn, cor, tracejado) => {
     ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.setLineDash(tracejado ? [7,6] : []);
     ctx.beginPath(); let ini = false;
-    for(let i=0; i<=300; i++){
-      const d = xMax * i / 300, q = fn(d);
+    for(let i=0; i<=400; i++){
+      const d = xMax * (i / 400) ** 2;             // mais pontos perto de zero (curva em raiz)
+      const q = d === 0 ? 0 : fn(d);
       if(!Number.isFinite(q) || q > yMax*1.02){ ini = false; continue; }
       if(!ini){ ctx.moveTo(X(d), Y(q)); ini = true; } else ctx.lineTo(X(d), Y(q));
     }

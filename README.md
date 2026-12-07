@@ -1,8 +1,10 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r25
+# Painel Serial — P1 / P2 / Vazão — pacote r27
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r27 | r22 | r3 | r3 | r3 |
+| r26 | r21 | r3 | r3 | r3 |
 | r25 | r21 | r3 | r3 | r3 |
 | r24 | r20 | r3 | r3 | r3 |
 | r23 | r19 | r2 | r3 | r3 |
@@ -14,6 +16,10 @@
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r27: painel r22. O gráfico vazão × ΔP ajusta a escala sozinho, para que as curvas, os pontos e o ponto ao vivo caibam na tela.
+
+r26: planilha de ensaio `docs/Ensaio_Pressao_Vazao_r1.xlsx`, para comparar P1, P2 e a vazão com as referências, com o cálculo dos erros e a aprovação automática.
 
 r25: painel r21. *Recalibrar tudo* apaga todos os pontos (completo e IPP3) e volta ao método Completo. Ao perder a conexão, os ponteiros voltam a zero. Guia de calibração r3.
 
@@ -47,6 +53,7 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `manifest.json`, `sw.js`, `icon.svg` — permitem instalar como app no Chrome/Edge
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32/` — projetos completos e `.hex` prontos dos dois STM32
+- `docs/Ensaio_Pressao_Vazao_r1.xlsx` — planilha de ensaio (pressão P1/P2 e vazão contra as referências; erros, tolerâncias e resultado)
 - `docs/Guia_Calibracao_Venturi_r3.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
 
 ## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
