@@ -1,13 +1,25 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r19
+# Painel Serial — P1 / P2 / Vazão — pacote r23
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r23 | r19 | r2 | r3 | r3 |
+| r22 | r18 | r1 | r2 | r2 |
+| r21 | r18 | r1 | r2 | r2 |
+| r20 | r17 | r1 | r2 | r2 |
 | r19 | r16 | r1 | r2 | r2 |
 | r18 | r16 | r1 | r2 | r2 |
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r23: aviso de zeragem. Firmwares r3 mandam 0x7FFE (zerando) e 0x7FFD (falha no zero), e o zero só é aceito se ficar até 3 mmHg e estável. O painel r19 mostra um cartão central que abre sozinho e fecha sozinho (mínimo de 2 s) quando o zero dá certo; na falha, fica vermelho. ESP32 r2 simula a zeragem. Guia de calibração r2.
+
+r22: guia de calibração em PDF (`docs/Guia_Calibracao_Venturi_r1.pdf`).
+
+r21: painel r18 — método IPP3 opcional (PCHIP, 2 a 5 pontos, aprovado até 5% de erro) e gráfico vazão teórica × calibrada.
+
+r20: painel r17 com vazão calculada pelo Venturi e calibração por 6 pontos.
 
 r19: projetos STM32 também em CMake (formato do STM32CubeMX), para abrir e depurar no STM32CubeIDE 2.x. O código do firmware não mudou.
 
@@ -29,6 +41,7 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `manifest.json`, `sw.js`, `icon.svg` — permitem instalar como app no Chrome/Edge
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32/` — projetos completos e `.hex` prontos dos dois STM32
+- `docs/Guia_Calibracao_Venturi_r2.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
 
 ## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
 
@@ -49,7 +62,15 @@ P1 = SP160 A4 (G491)   P2 = SP160 A5 (G431)   Vazão = 0 (sem sensor por enquant
 | 5–6 | Vazão | uint16 little-endian, 0,1 L/min |
 | 7 | checksum | XOR dos bytes 1 a 6 |
 
-P1 ou P2 = `0x7FFF` significa **sem leitura** (sensor sem resposta, link do G431 parado ou zeragem em andamento). O manômetro mostra "SEM LEITURA" e o visor "--.-".
+Códigos no lugar de P1 ou P2:
+
+| Código | Significado | No painel |
+|---|---|---|
+| `0x7FFF` | sem leitura (sensor sem resposta ou link do G431 parado) | SEM LEITURA |
+| `0x7FFE` | medindo o zero (partida da placa) | ZERANDO + cartão "Calibrando o zero" |
+| `0x7FFD` | zero recusado (pressão nas tomadas ou sensor falhou) | FALHA NO ZERO + cartão vermelho |
+
+Os valores normais ficam limitados a ±3200,0 mmHg para não colidirem com os códigos.
 
 Exemplo: P1 = 25,3, P2 = 12,0, Vazão = 30,5 → `A5 FD 00 78 00 31 01 B5`
 
@@ -77,8 +98,54 @@ O G491 manda a 50 Hz; os SP160 são lidos a 100 Hz.
 - Status: *Ao vivo · N Hz* (quadros válidos por segundo), *Conectado · sem dados* (nenhum quadro em 1 s) ou *Desconectado*.
 - **Alarme:** P1 ou P2 acima de 100 mmHg → faixa vermelha piscando no topo, o manômetro afetado pisca e o PC bipa. O botão **Silenciar** corta só o som. O alarme desliga quando a pressão volta para 99 mmHg ou menos. O ponteiro para no fundo de escala, mas o visor digital mostra o valor real (por exemplo, 112,4).
 
+## Vazão pelo Venturi (painel r17)
+Com P1 na **entrada** do Venturi e P2 na **garganta**, o painel calcula a vazão pelo ΔP = P1 − P2:
+
+Q = K · √(ΔP / ρ)
+
+- **ρ:** densidade do CO₂, calculada pela pressão absoluta (P1 + 694 mmHg, São Paulo) a 22 °C.
+- **K:** sai da calibração.
+
+**Calibração (6 pontos: 5, 10, 15, 20, 30 e 45 L/min)**
+1. Ajuste a vazão perto do ponto e espere estabilizar.
+2. Digite a vazão real que o medidor de referência mostra e clique em **Calibrar**. O painel faz a média de 3 s do ΔP e calcula o K daquele ponto.
+3. Entre os pontos, o K é interpolado pelo ΔP. Isso cobre o Cd variando com a vazão.
+4. A vazão só aparece com os **6 pontos** calibrados. Antes disso o manômetro mostra **CALIBRAR** e o card fica aberto, em amarelo.
+5. Abaixo de 5 L/min o manômetro mostra 0.
+
+**Salvar e recalibrar**
+- A calibração fica salva no navegador.
+- **Exportar** gera um `.json` para guardar ou levar a outro PC. **Importar** carrega esse arquivo.
+- **Refazer** recalibra um ponto. **Recalibrar tudo** apaga os 6 pontos, depois de confirmar.
+- D1/D2 são opcionais e servem só para mostrar o Cd de cada ponto (entre 0,9 e 0,99 indica um Venturi coerente).
+- O seletor **Fonte da vazão** troca entre o Venturi e o valor que vier do firmware (sensor de vazão, no futuro).
+
+**Avisos durante a calibração**
+- ΔP oscilando mais de 10%.
+- ΔP ≤ 0, que indica tomadas invertidas.
+- Ponto com ΔP menor que o do ponto anterior.
+- Falta de leitura de P1 ou P2: a medição é cancelada.
+
+### Método IPP3 (opcional, painel r18)
+Mesmo método do IPP3 do dosador: interpolação **PCHIP** (cúbica de Hermite monotônica), agora aplicada ao K em função de √ΔP, com **2 a 5 pontos**.
+1. Faça uma vez a calibração **completa** (6 pontos).
+2. Em *Pontos no IPP3*, escolha quantos pontos (2 a 5). O painel testa todas as combinações, monta o PCHIP de cada uma e mede o erro nos pontos que ficaram de fora. Depois mostra a melhor combinação e o erro máximo dela.
+3. Erro de **até 5%** na vazão: **APROVADO** e o botão *Usar estes pontos no IPP3* fica liberado. Acima disso, a combinação é reprovada.
+4. No método IPP3, as recalibrações pedem só os pontos escolhidos. *Recalibrar tudo* apaga só os pontos do IPP3 e mantém a calibração completa.
+5. Sem calibração completa, dá para usar pontos padrão (por exemplo 5, 15 e 45). O painel avisa que o erro não está validado.
+
+### Gráfico vazão × ΔP
+- **Teórica:** Cd = 1, tracejada. Precisa de D1 e D2.
+- **Calibrada:** do método ativo, linha cheia.
+- **Pontos medidos** e **ponto de operação ao vivo**.
+- Passando o mouse, mostra ΔP, as duas vazões e o Cd equivalente naquele ponto.
+- Curvas e pontos são referidos a uma mesma densidade (a média da calibração), indicada no gráfico.
+
 ## Teste sem o insuflador
-No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave. O ESP32 passa a gerar dados de teste a 50 Hz, e P1 sobe até 110 mmHg para disparar o alarme.
+No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave.
+- Ao ligar, o ESP32 simula **1,5 s de zeragem**: o painel mostra o cartão "Calibrando o zero", que fecha sozinho.
+- Depois gera dados a 50 Hz, com P1 subindo até 110 mmHg para disparar o alarme.
+- Para ver a zeragem de novo, aperte o botão EN/RST do NodeMCU.
 
 ## STM32 — projetos completos (`firmware/stm32/`)
 
@@ -145,7 +212,8 @@ Estado dos atuadores (só teste de sensores):
 - G491: o WDI (PC1) do MAX6369 é alternado desde antes do clock. Pelo SET2=1, SET1=0, SET0=0, o timeout mínimo é 100 ms.
 
 SP160:
-- Na partida, cada MCU espera 50 ms, escreve Mode = 0x89 (80 inH2O, filtro 50 Hz) e Rate = 0x00 (automático, 100 Hz), espera 70 ms e mede o zero durante 1 s. **O tubo precisa estar aberto para a atmosfera ao ligar.**
+- Na partida, cada MCU espera 50 ms, escreve Mode = 0x89 (80 inH2O, filtro 50 Hz) e Rate = 0x00 (automático, 100 Hz), espera 70 ms e mede o zero durante 1 s. Nesse tempo envia `0x7FFE` (zerando), e o painel mostra o cartão "Calibrando o zero". **O tubo precisa estar aberto para a atmosfera ao ligar.**
+- O zero só é aceito com mais da metade das leituras, valor até 3 mmHg e desvio até 0,5 mmHg. Se for recusado, o sensor passa a enviar `0x7FFD` (falha no zero) até a placa ser religada, e nunca mostra pressão com zero errado.
 - **A escrita I2C (2 bytes: Mode, Rate) não está descrita no datasheet que consultei.** Segue a mesma ordem do SPI. Se a escrita for recusada (NACK), o firmware usa a faixa padrão de 160 inH2O. Mesmo com ACK, confira na bancada com uma pressão conhecida: se a leitura sair com a metade do valor esperado, a faixa não mudou. Nesse caso, use `#define SP160_CONFIGURAR 0` no `main.c` e recompile.
 
 ## Observações do esquemático (Insuflador_rev0)

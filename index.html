@@ -1,8 +1,30 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r16
+  Rev: r19
   Changelog:
+    r19 - Aviso de zeragem (cartão central): abre sozinho quando a placa mede o
+          zero dos SP160 ao ligar (código 0x7FFE, firmware r3) e fecha sozinho
+          no mínimo 2 s depois, se o zero deu certo. Falha no zero (0x7FFD):
+          cartão vermelho, não fecha sozinho (botão Ocultar); o manômetro
+          afetado mostra FALHA NO ZERO até a placa ser religada.
+    r18 - Método IPP3 (opcional) para o Venturi: interpolação PCHIP do K com
+          2 a 5 pontos. Com a calibração completa (6 pontos) feita, o painel
+          testa todas as combinações, escolhe a de menor erro máximo nos
+          pontos de fora e aprova se o erro for <= 5% na vazão.
+          Gráfico vazão x ΔP: curva teórica (Cd = 1, usa D1/D2), curva
+          calibrada do método ativo, pontos medidos e ponto de operação ao
+          vivo, com cursor e leitura dos valores.
+    r17 - Vazão calculada pelo Venturi (P1 na entrada, P2 na garganta):
+          calibração por 6 pontos (5, 10, 15, 20, 30 e 45 L/min). Em cada
+          ponto informa-se só a vazão real medida; o painel faz a média de
+          3 s do ΔP = P1 - P2 e calcula K (Q = K * sqrt(ΔP / rho)), com a
+          densidade do CO2 pela pressão absoluta (P1 + 694 mmHg) a 22 °C.
+          A vazão só aparece com os 6 pontos calibrados; antes disso o
+          manômetro mostra CALIBRAR. Calibração salva no navegador, com
+          Exportar/Importar, refazer ponto e recalibrar tudo. D1/D2 são
+          opcionais e servem só para mostrar o Cd de cada ponto.
+          Seletor da fonte da vazão: Venturi ou firmware (sensor).
     r16 - P1/P2 = 0x7FFF = "sem leitura": o manômetro mostra SEM LEITURA,
           visor "--.-" e o ponteiro volta a zero (para quando o STM32 não
           consegue ler o SP160 ou o link G431 -> G491 cai).
@@ -110,6 +132,110 @@
   @keyframes gaugeBlink{ 0%{ box-shadow:0 0 0 6px var(--red), 0 0 30px var(--red); } 50%{ box-shadow:none; } }
   canvas{ width:100%; height:auto; display:block; }
 
+  /* cartão central de zeragem */
+  .zero-fundo{
+    position:fixed; inset:0; z-index:50; display:none; align-items:center; justify-content:center;
+    background:rgba(4,14,18,0.45); padding:20px;
+  }
+  .zero-fundo.visivel{ display:flex; }
+  .zero-cartao{
+    width:min(520px, 100%); background:#0A1B22; color:#F5F5F0; border-radius:16px;
+    border:3px solid var(--yellow); padding:26px 28px 22px; text-align:center;
+    box-shadow:0 18px 50px rgba(0,0,0,0.55);
+  }
+  .zero-cartao.sucesso{ border-color:var(--green); }
+  .zero-cartao.falha{ border-color:var(--red); }
+  .zero-cartao svg.icone{ width:84px; height:84px; display:block; margin:0 auto 12px; }
+  .zero-titulo{ font-size:22px; font-weight:800; letter-spacing:.5px; margin-bottom:8px; }
+  .zero-texto{ font-size:14px; line-height:1.55; color:#DCE8EC; margin-bottom:14px; }
+  .zero-sensores{ display:flex; justify-content:center; gap:22px; font-size:13px; margin-bottom:14px; font-family:monospace; }
+  .zero-sensores .ok{ color:#9BE3A5; } .zero-sensores .med{ color:var(--yellow); }
+  .zero-sensores .fal{ color:#FF8A75; font-weight:700; } .zero-sensores .sem{ color:var(--text-dim); }
+  .zero-barra{ height:8px; border-radius:4px; background:rgba(255,255,255,0.12); overflow:hidden; }
+  .zero-barra > div{
+    height:100%; width:40%; border-radius:4px; background:var(--yellow);
+    animation:zeroCorre 1.1s ease-in-out infinite;
+  }
+  .zero-cartao.sucesso .zero-barra > div{ width:100%; animation:none; background:var(--green); }
+  .zero-cartao.falha .zero-barra{ display:none; }
+  @keyframes zeroCorre{ 0%{ transform:translateX(-100%); } 100%{ transform:translateX(250%); } }
+  .zero-ocultar{
+    display:none; margin-top:6px; background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.4);
+    border-radius:8px; padding:7px 16px; font-weight:700; cursor:pointer;
+  }
+  .zero-cartao.falha .zero-ocultar{ display:inline-block; }
+
+  /* card do Venturi */
+  .vent-card{
+    max-width:1100px; margin:0 auto 24px; padding:0 24px;
+  }
+  .vent-card > details{
+    background:var(--panel); border:1px solid rgba(255,255,255,0.12); border-radius:12px;
+    padding:14px 20px;
+  }
+  .vent-card > details.pendente{ border:2px solid var(--yellow); }
+  .vent-card summary{
+    cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+    color:#F5F5F0; font-weight:700; font-size:15px;
+  }
+  .vent-card summary::-webkit-details-marker{ display:none; }
+  .vent-card summary .seta{ width:14px; height:14px; transition:transform .2s; flex:none; }
+  .vent-card details[open] summary .seta{ transform:rotate(90deg); }
+  .vent-estado{ font-weight:600; font-size:12px; color:var(--text-dim); }
+  .vent-estado.ok{ color:#9BE3A5; }
+  .vent-estado.pend{ color:var(--yellow); }
+  .vent-linha{ display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:14px 0 10px; color:var(--text-dim); font-size:13px; }
+  .vent-linha b{ color:#F5F5F0; font-family:monospace; font-size:14px; }
+  .vent-linha select, .vent-linha input{
+    background:rgba(255,255,255,0.08); color:#F5F5F0; border:1px solid rgba(255,255,255,0.25);
+    border-radius:6px; padding:5px 8px; font-size:13px;
+  }
+  .vent-linha input{ width:70px; font-family:monospace; }
+  table.vent-tab{ width:100%; border-collapse:collapse; font-size:13px; color:#F5F5F0; }
+  .vent-tab th{ text-align:left; font-size:11px; letter-spacing:.4px; color:var(--text-dim); font-weight:700; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,0.15); }
+  .vent-tab td{ padding:6px 8px; border-bottom:1px solid rgba(255,255,255,0.07); font-family:monospace; }
+  .vent-tab td.nom{ font-weight:700; font-family:inherit; }
+  .vent-tab input{
+    width:80px; background:rgba(255,255,255,0.08); color:#F5F5F0; border:1px solid rgba(255,255,255,0.25);
+    border-radius:6px; padding:4px 6px; font-family:monospace; font-size:13px;
+  }
+  .vent-tab .st-ok{ color:#9BE3A5; font-family:inherit; font-weight:700; }
+  .vent-tab .st-pend{ color:var(--yellow); font-family:inherit; font-weight:700; }
+  .vent-btn{
+    background:var(--accent); color:#0d1210; border:none; font-weight:700; font-size:12px;
+    padding:6px 12px; border-radius:8px; cursor:pointer;
+  }
+  .vent-btn.sec{ background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.35); }
+  .vent-btn.perigo{ background:transparent; color:#FF8A75; border:1px solid #FF8A75; }
+  .vent-btn:disabled{ opacity:.35; cursor:not-allowed; }
+  .vent-acoes{ display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+  .vent-msg{ margin-top:10px; font-size:13px; min-height:18px; color:#F5F5F0; }
+  .vent-msg.erro{ color:#FF8A75; }
+  .vent-msg.aviso{ color:var(--yellow); }
+  .vent-metodo{
+    display:flex; flex-wrap:wrap; gap:14px; align-items:center; margin:6px 0 10px;
+    padding:10px 12px; background:rgba(0,0,0,0.15); border-radius:8px; font-size:13px; color:var(--text-dim);
+  }
+  .vent-metodo select{
+    background:rgba(255,255,255,0.08); color:#F5F5F0; border:1px solid rgba(255,255,255,0.25);
+    border-radius:6px; padding:5px 8px; font-size:13px;
+  }
+  .vent-metodo select option{ color:#0d1210; }
+  .vent-analise{ font-size:13px; color:#F5F5F0; flex:1 1 100%; line-height:1.6; }
+  .vent-analise .ok{ color:#9BE3A5; font-weight:700; }
+  .vent-analise .ruim{ color:#FF8A75; font-weight:700; }
+  .vent-analise .pend{ color:var(--yellow); font-weight:700; }
+  .vent-grafico{ position:relative; margin-top:16px; }
+  .vent-grafico canvas{ width:100%; height:auto; display:block; border-radius:8px; background:#0B4A61; }
+  .vent-legenda{ display:flex; flex-wrap:wrap; gap:18px; font-size:12px; color:#F5F5F0; margin:0 0 6px; }
+  .vent-legenda > span{ display:flex; align-items:center; gap:6px; }
+  .vent-tip{
+    position:absolute; pointer-events:none; display:none; background:#071F29; color:#F5F5F0;
+    border:1px solid rgba(255,255,255,0.25); border-radius:6px; padding:6px 9px; font-size:12px;
+    font-family:monospace; white-space:nowrap;
+  }
+  .vent-nota{ margin-top:8px; font-size:12px; color:var(--text-dim); line-height:1.6; }
+
   .footer-note{
     text-align:center; color:var(--text-dim); font-size:13px;
     padding:8px 20px 28px; line-height:1.6;
@@ -137,10 +263,102 @@
     <button id="muteBtn">Silenciar</button>
   </div>
 
+  <div class="zero-fundo" id="zeroFundo" role="alertdialog" aria-live="assertive" aria-labelledby="zeroTitulo">
+    <div class="zero-cartao" id="zeroCartao">
+      <svg class="icone" id="zeroIcone" viewBox="0 0 64 64" aria-hidden="true"></svg>
+      <div class="zero-titulo" id="zeroTitulo">CALIBRANDO O ZERO DOS SENSORES</div>
+      <div class="zero-texto" id="zeroTexto"></div>
+      <div class="zero-sensores"><span id="zeroP1"></span><span id="zeroP2"></span></div>
+      <div class="zero-barra"><div></div></div>
+      <button class="zero-ocultar" id="zeroOcultar">Ocultar</button>
+    </div>
+  </div>
+
   <div class="gauges">
     <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas></div>
     <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas></div>
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
+  </div>
+
+  <div class="vent-card">
+    <details id="ventDetails">
+      <summary>
+        <span style="display:flex; align-items:center; gap:10px;">
+          <svg class="seta" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 L8 5 L3 9 Z" fill="#F5F5F0"/></svg>
+          Vazão pelo Venturi — calibração
+        </span>
+        <span class="vent-estado" id="ventEstado">--</span>
+      </summary>
+
+      <div class="vent-linha">
+        <label>Fonte da vazão
+          <select id="ventFonte">
+            <option value="venturi">Venturi (P1 − P2)</option>
+            <option value="firmware">Firmware (sensor de vazão)</option>
+          </select>
+        </label>
+        <span>ΔP ao vivo: <b id="ventDp">--.--</b> mmHg</span>
+        <span>Densidade CO₂: <b id="ventRho">--.---</b> kg/m³</span>
+      </div>
+
+      <div class="vent-metodo">
+        <label>Método
+          <select id="ventMetodo">
+            <option value="completo">Completo (6 pontos, interpolação linear)</option>
+            <option value="ipp3">IPP3 (poucos pontos, PCHIP)</option>
+          </select>
+        </label>
+        <label>Pontos no IPP3
+          <select id="ventIppN">
+            <option value="2">2</option><option value="3">3</option>
+            <option value="4">4</option><option value="5">5</option>
+          </select>
+        </label>
+        <button class="vent-btn sec" id="ventIppUsar">Usar estes pontos no IPP3</button>
+        <div class="vent-analise" id="ventAnalise"></div>
+      </div>
+
+      <table class="vent-tab">
+        <thead>
+          <tr><th>PONTO</th><th>VAZÃO REAL MEDIDA (L/min)</th><th>ΔP MÉDIO (mmHg)</th><th>K</th><th>Cd</th><th>SITUAÇÃO</th><th></th></tr>
+        </thead>
+        <tbody id="ventTbody"></tbody>
+      </table>
+
+      <div class="vent-linha">
+        <span>Opcional, só para mostrar o Cd:</span>
+        <label>D1 <input id="ventD1" type="number" step="0.01" min="0"> mm</label>
+        <label>D2 <input id="ventD2" type="number" step="0.01" min="0"> mm</label>
+      </div>
+
+      <div class="vent-grafico">
+        <div class="vent-legenda">
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#00a888" stroke-width="2" stroke-dasharray="5,4"/></svg>Teórica (Cd = 1)</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2"/></svg><span id="ventLegMetodo">Calibrada</span></span>
+          <span><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="#e76624" stroke="#0B4A61" stroke-width="2"/></svg>Pontos usados na calibração</span>
+          <span id="ventLegVazado"><svg width="12" height="12"><circle cx="6" cy="6" r="4.5" fill="#0B4A61" stroke="#e76624" stroke-width="2"/></svg>Calibração completa (fora do IPP3)</span>
+          <span><svg width="14" height="14"><circle cx="7" cy="7" r="5" fill="#F5F5F0" stroke="#0B4A61" stroke-width="2"/></svg>Ao vivo</span>
+        </div>
+        <canvas id="ventChart" width="1050" height="420" aria-label="Gráfico de vazão por ΔP: curva teórica, curva calibrada e pontos medidos"></canvas>
+        <div class="vent-tip" id="ventTip"></div>
+      </div>
+
+      <div class="vent-acoes">
+        <button class="vent-btn sec" id="ventExport">Exportar calibração</button>
+        <button class="vent-btn sec" id="ventImportBtn">Importar calibração</button>
+        <input type="file" id="ventImport" accept=".json,application/json" hidden>
+        <button class="vent-btn perigo" id="ventRecal">Recalibrar tudo</button>
+      </div>
+      <div class="vent-msg" id="ventMsg"></div>
+      <div class="vent-nota">
+        Como calibrar: P1 na entrada do Venturi e P2 na garganta. Ajuste a vazão perto do ponto,
+        espere estabilizar, digite o valor que o medidor de referência mostra e clique em
+        <b>Calibrar</b> (o painel faz a média de 3 s do ΔP). A vazão só aparece com todos os pontos
+        do método ativo feitos. IPP3: faça primeiro a calibração completa; o painel escolhe os
+        melhores pontos e só aprova se o erro for até 5%. Abaixo de 5 L/min o manômetro mostra 0. A calibração fica salva neste navegador;
+        use Exportar para guardar ou levar para outro computador.
+      </div>
+    </details>
   </div>
 
   <div class="footer-note">
@@ -156,7 +374,9 @@
      [3..4] P2     int16  little-endian, em 0,1 mmHg
      [5..6] Vazão  uint16 little-endian, em 0,1 L/min
      [7]    checksum = XOR dos bytes 1 a 6
-   P1/P2 = 0x7FFF (32767) = sem leitura.
+   P1/P2 = 0x7FFF (32767) = sem leitura
+   P1/P2 = 0x7FFE (32766) = medindo o zero (zeragem na partida)
+   P1/P2 = 0x7FFD (32765) = falha no zero (bloqueado até religar a placa)
    O leitor procura 0xA5, confere o checksum e, se falhar, descarta 1 byte e
    procura de novo (isso também ignora as mensagens de boot do ESP32). */
 const BAUD = 115200;
@@ -347,7 +567,7 @@ function frame(ts){
       g.draw(g.display, 'AUTOTESTE');
     } else if (g.mode === 'live' && dadosFrescos && Number.isNaN(g.target)){
       g.display += (g.cfg.min - g.display) * 0.15;   // sem leitura: ponteiro volta a zero
-      g.draw(g.display, 'SEM LEITURA', true);
+      g.draw(g.display, g.rotuloNaN || 'SEM LEITURA', true);
     } else if (g.mode === 'live' && dadosFrescos){
       g.display += (g.target - g.display) * 0.25;   // suavização
       g.draw(g.display, 'AO VIVO');
@@ -382,21 +602,665 @@ function processarBytes(bytes){
     if(cs !== rxBuf[7]){ rxBuf.shift(); continue; }   // checksum errado: ressincroniza
     const q = rxBuf.splice(0, FRAME_LEN);
     const dv = new DataView(new Uint8Array(q).buffer);
-    const pr = (raw) => raw === 0x7FFF ? NaN : raw/10;   // 0x7FFF = sem leitura
-    onQuadro(pr(dv.getInt16(1,true)), pr(dv.getInt16(3,true)), dv.getUint16(5,true)/10);
+    const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
+    onQuadro(decodPressao(r1), decodPressao(r2), dv.getUint16(5,true)/10, estadoPressao(r1), estadoPressao(r2));
   }
   if(rxBuf.length > 256) rxBuf.splice(0, rxBuf.length - FRAME_LEN);
 }
 
-function onQuadro(p1, p2, vazao){
+/* códigos no lugar de P1/P2 */
+const COD_SEM_LEITURA = 0x7FFF, COD_ZERANDO = 0x7FFE, COD_FALHA_ZERO = 0x7FFD;
+function estadoPressao(raw){
+  return raw === COD_SEM_LEITURA ? 'sem' : raw === COD_ZERANDO ? 'zerando' : raw === COD_FALHA_ZERO ? 'falha' : 'ok';
+}
+function decodPressao(raw){ return estadoPressao(raw) === 'ok' ? raw/10 : NaN; }
+const ROTULO_ESTADO = { sem:'SEM LEITURA', zerando:'ZERANDO', falha:'FALHA NO ZERO' };
+
+function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   anyDataReceived = true;
   ultimoQuadroMs = performance.now();
   quadrosNoSegundo++;
+  gaugeP1.rotuloNaN = ROTULO_ESTADO[e1];
+  gaugeP2.rotuloNaN = ROTULO_ESTADO[e2];
   gaugeP1.target = p1;
   gaugeP2.target = p2;
-  gaugeVazao.target = vazao;
+  gaugeVazao.target = vazaoParaMostrar(p1, p2, vazao);
+  if(venturi.fonte === 'venturi' && ventCalibrado()){
+    if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
+    else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
+  }
+  zeroAtualizar(e1, e2);
+  ventAmostra(p1, p2);
   avaliarAlarme(p1, p2);
 }
+
+/* ============ Cartão central de zeragem ============
+   Abre sozinho quando P1 ou P2 chega como "zerando". Quando os dois saem da
+   zeragem sem falha, mostra "Zero concluído" e fecha sozinho com no mínimo
+   2 s aberto. Falha no zero: fica vermelho e só fecha com Ocultar ou quando
+   as leituras voltam (placa religada). */
+const ZERO_MIN_ABERTO_MS = 2000, ZERO_SUCESSO_MS = 700;
+const zp = { estado:'fechado', abertoEm:0, okEm:0, oculto:false, e1:'ok', e2:'ok' };
+const ICONE_ATENCAO = (cor) => '<path d="M32 5 L61 57 H3 Z" fill="' + cor + '" stroke="#0A1B22" stroke-width="2" stroke-linejoin="round"/>' +
+  '<rect x="29" y="22" width="6" height="20" rx="2.5" fill="#0A1B22"/><circle cx="32" cy="49" r="3.6" fill="#0A1B22"/>';
+const ICONE_OK = '<circle cx="32" cy="32" r="28" fill="#3C8A46"/><path d="M19 33 L28 42 L46 23" fill="none" stroke="#F5F5F0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>';
+
+function zeroAtualizar(e1, e2){
+  const agora = performance.now();
+  zp.e1 = e1; zp.e2 = e2;
+  const zerando = e1 === 'zerando' || e2 === 'zerando';
+  const falha   = e1 === 'falha'   || e2 === 'falha';
+  if(zerando){
+    if(zp.estado !== 'zerando'){ zp.estado = 'zerando'; zp.abertoEm = agora; zp.oculto = false; }
+  } else if(falha){
+    if(zp.estado !== 'falha'){ if(zp.estado === 'fechado') zp.abertoEm = agora; zp.estado = 'falha'; zp.oculto = false; }
+  } else if(zp.estado === 'zerando'){
+    zp.estado = 'sucesso'; zp.okEm = agora;
+  } else if(zp.estado === 'falha'){
+    zp.estado = 'fechado';
+  }
+  zeroRender();
+}
+
+function zeroTextoSensor(nome, e){
+  const t = { ok:['zero OK','ok'], zerando:['medindo...','med'], falha:['FALHA','fal'], sem:['sem leitura','sem'] }[e];
+  return [nome + ': ' + t[0], t[1]];
+}
+
+function zeroRender(){
+  const fundo = document.getElementById('zeroFundo');
+  const cartao = document.getElementById('zeroCartao');
+  const visivel = zp.estado !== 'fechado' && !zp.oculto;
+  fundo.classList.toggle('visivel', visivel);
+  if(!visivel) return;
+  cartao.className = 'zero-cartao' + (zp.estado === 'sucesso' ? ' sucesso' : zp.estado === 'falha' ? ' falha' : '');
+  const icone = document.getElementById('zeroIcone');
+  const titulo = document.getElementById('zeroTitulo');
+  const texto = document.getElementById('zeroTexto');
+  if(zp.estado === 'zerando'){
+    icone.innerHTML = ICONE_ATENCAO('#E7B93C');
+    titulo.textContent = 'CALIBRANDO O ZERO DOS SENSORES';
+    texto.textContent = 'A placa está medindo o zero do P1 e do P2. Mantenha as tomadas abertas para a atmosfera e não aplique pressão até este aviso fechar.';
+  } else if(zp.estado === 'sucesso'){
+    icone.innerHTML = ICONE_OK;
+    titulo.textContent = 'ZERO CONCLUÍDO';
+    texto.textContent = 'Os sensores estão prontos. Este aviso fecha sozinho.';
+  } else {
+    icone.innerHTML = ICONE_ATENCAO('#C23B22');
+    titulo.textContent = 'FALHA NA CALIBRAÇÃO DO ZERO';
+    texto.textContent = 'O zero foi recusado: havia pressão nas tomadas ao ligar (zero acima de 3 mmHg ou oscilando) ou o sensor não respondeu. Abra as tomadas para a atmosfera e religue a placa. Até lá, o sensor com falha fica bloqueado.';
+  }
+  [['zeroP1','P1',zp.e1],['zeroP2','P2',zp.e2]].forEach(([id, nome, e]) => {
+    const [txt, cls] = zeroTextoSensor(nome, e);
+    const el = document.getElementById(id); el.textContent = txt; el.className = cls;
+  });
+}
+
+document.getElementById('zeroOcultar').onclick = () => { zp.oculto = true; zeroRender(); };
+
+setInterval(()=>{
+  if(zp.estado === 'fechado') return;
+  const agora = performance.now();
+  const fresco = conectado && (agora - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
+  if(!fresco){ zp.estado = 'fechado'; zeroRender(); return; }          // sem dados: não deixa aviso preso
+  if(zp.estado === 'sucesso' && agora - zp.abertoEm >= ZERO_MIN_ABERTO_MS && agora - zp.okEm >= ZERO_SUCESSO_MS){
+    zp.estado = 'fechado'; zeroRender();
+  }
+}, 100);
+
+/* ============ Vazão pelo Venturi (calibração por pontos) ============
+   Q = K * sqrt(dP / rho)   (dP em Pa, rho em kg/m3, Q em m3/s)
+   K de cada ponto = Q_real / sqrt(dP_medio / rho_medio).
+   Método completo: 6 pontos, K interpolado linearmente pelo dP.
+   Método IPP3: 2 a 5 pontos, K interpolado por PCHIP (Hermite cúbica
+   monotônica, Fritsch-Carlson) em função de sqrt(dP), que é proporcional
+   à vazão. Fora da faixa calibrada o K fica constante no ponto da ponta.
+   rho do CO2 pela pressão absoluta (P1 + atmosférica) a 22 °C, gás ideal. */
+const VENT_PONTOS      = [5, 10, 15, 20, 30, 45];   // L/min nominais (completo)
+const VENT_JANELA_MS   = 3000;                      // média do dP na calibração
+const VENT_MIN_AMOSTRAS= 50;
+const VENT_CORTE_LMIN  = 5;                         // abaixo disso mostra 0
+const VENT_ERRO_MAX    = 0.05;                      // IPP3 aprovado até 5% na vazão
+const P_ATM_MMHG       = 694;                       // São Paulo (~760 m de altitude)
+const T_GAS_C          = 22;
+const M_CO2            = 0.04401;                   // kg/mol
+const R_GAS            = 8.314462;
+const MMHG_PA          = 133.322;
+const VENT_STORAGE     = 'painelSerial.venturi.v1';
+const IPP3_PADRAO      = { 2:[5,45], 3:[5,15,45], 4:[5,10,20,45], 5:[5,10,15,30,45] };
+
+let venturi = {
+  fonte:'venturi', metodo:'completo', d1:10, d2:3, pontos:{}, data:null,
+  ipp3:{ n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null }
+};
+let ventCal = null;          // calibração em andamento: {n, real, ini, dp:[], rho:[], falha}
+let ventUltimoP1 = NaN, ventUltimoP2 = NaN;
+
+function densidadeCO2(p1mmHg){
+  const pabs = (P_ATM_MMHG + Math.max(p1mmHg, 0)) * MMHG_PA;
+  return pabs * M_CO2 / (R_GAS * (T_GAS_C + 273.15));
+}
+
+/* ---- tabela ativa: completo (6 pontos) ou IPP3 (pontos escolhidos) ---- */
+function ventNominais(){ return venturi.metodo === 'ipp3' ? venturi.ipp3.pontos : VENT_PONTOS; }
+function ventStore(){ return venturi.metodo === 'ipp3' ? venturi.ipp3.cal : venturi.pontos; }
+function ventCalibrado(){ const st = ventStore(); return ventNominais().every(n => st[n]); }
+function ventPontosAtivos(){ const st = ventStore(); return ventNominais().map(n => st[n]).filter(Boolean); }
+
+/* ---- interpolação ---- */
+function interpLinearK(pts, dp){
+  const p = pts.slice().sort((a,b) => a.dp - b.dp);
+  if(dp <= p[0].dp) return p[0].k;
+  for(let i=0; i<p.length-1; i++){
+    const a = p[i], b = p[i+1];
+    if(dp <= b.dp){ const f = (dp - a.dp) / (b.dp - a.dp); return a.k + f * (b.k - a.k); }
+  }
+  return p[p.length-1].k;
+}
+
+/* PCHIP (Fritsch-Carlson, mesmas condições de ponta do scipy.interpolate.PchipInterpolator) */
+function pchipCriar(xs, ys){
+  const n = xs.length;
+  if(n === 1) return x => ys[0];
+  const h = [], d = [];
+  for(let i=0; i<n-1; i++){ h[i] = xs[i+1] - xs[i]; d[i] = (ys[i+1] - ys[i]) / h[i]; }
+  const m = new Array(n).fill(0);
+  if(n === 2){ m[0] = m[1] = d[0]; }
+  else {
+    for(let i=1; i<n-1; i++){
+      if(d[i-1] === 0 || d[i] === 0 || Math.sign(d[i-1]) !== Math.sign(d[i])) m[i] = 0;
+      else { const w1 = 2*h[i] + h[i-1], w2 = h[i] + 2*h[i-1]; m[i] = (w1 + w2) / (w1/d[i-1] + w2/d[i]); }
+    }
+    const ponta = (h0, h1, d0, d1) => {
+      let mm = ((2*h0 + h1)*d0 - h0*d1) / (h0 + h1);
+      if(Math.sign(mm) !== Math.sign(d0)) mm = 0;
+      else if(Math.sign(d0) !== Math.sign(d1) && Math.abs(mm) > Math.abs(3*d0)) mm = 3*d0;
+      return mm;
+    };
+    m[0]   = ponta(h[0], h[1], d[0], d[1]);
+    m[n-1] = ponta(h[n-2], h[n-3], d[n-2], d[n-3]);
+  }
+  return x => {
+    if(x <= xs[0]) return ys[0];
+    if(x >= xs[n-1]) return ys[n-1];
+    let i = 0; while(i < n-2 && x > xs[i+1]) i++;
+    const t = (x - xs[i]) / h[i], t2 = t*t, t3 = t2*t;
+    return (2*t3 - 3*t2 + 1)*ys[i] + (t3 - 2*t2 + t)*h[i]*m[i] + (-2*t3 + 3*t2)*ys[i+1] + (t3 - t2)*h[i]*m[i+1];
+  };
+}
+function interpPchipK(pts){
+  const p = pts.slice().sort((a,b) => a.dp - b.dp);
+  const f = pchipCriar(p.map(q => Math.sqrt(q.dp)), p.map(q => q.k));
+  return dp => f(Math.sqrt(dp));
+}
+
+let ventKCache = null;   // função K(dP) do método ativo, refeita quando a calibração muda
+function ventFuncK(){
+  if(ventKCache) return ventKCache;
+  const pts = ventPontosAtivos();
+  if(!pts.length) return null;
+  ventKCache = venturi.metodo === 'ipp3' ? interpPchipK(pts) : (dp => interpLinearK(pts, dp));
+  return ventKCache;
+}
+function ventInvalidarK(){ ventKCache = null; }
+
+function qDeK(k, dp, rho){ return k * Math.sqrt(dp * MMHG_PA / rho) * 60000; }   // L/min
+
+function ventVazao(p1, p2){
+  const dp = p1 - p2;
+  if(!(dp > 0)) return 0;
+  const q = qDeK(ventFuncK()(dp), dp, densidadeCO2(p1));
+  return q < VENT_CORTE_LMIN ? 0 : q;
+}
+function ventQTeorica(dp, rho){
+  const d1 = venturi.d1/1000, d2 = venturi.d2/1000;
+  if(!(d1 > 0) || !(d2 > 0) || d2 >= d1 || !(dp > 0)) return NaN;
+  const beta = d2/d1, a2 = Math.PI * d2*d2 / 4;
+  return a2 * Math.sqrt(2 * dp * MMHG_PA / (rho * (1 - beta**4))) * 60000;
+}
+function ventCd(pt){ const qt = ventQTeorica(pt.dp, pt.rho); return Number.isFinite(qt) ? pt.real / qt : NaN; }
+
+function vazaoParaMostrar(p1, p2, vazaoFw){
+  ventUltimoP1 = p1; ventUltimoP2 = p2;
+  if(venturi.fonte !== 'venturi'){ gaugeVazao.rotuloNaN = 'SEM LEITURA'; return vazaoFw; }
+  if(!ventCalibrado()){ gaugeVazao.rotuloNaN = 'CALIBRAR'; return NaN; }
+  if(!Number.isFinite(p1) || !Number.isFinite(p2)){ gaugeVazao.rotuloNaN = 'SEM LEITURA'; return NaN; }
+  return ventVazao(p1, p2);
+}
+
+/* ---- análise IPP3: melhor combinação de N pontos a partir da calibração completa ---- */
+function combinacoes(arr, k){
+  const out = [];
+  (function rec(ini, acc){
+    if(acc.length === k){ out.push(acc.slice()); return; }
+    for(let i=ini; i<arr.length; i++){ acc.push(arr[i]); rec(i+1, acc); acc.pop(); }
+  })(0, []);
+  return out;
+}
+function ventAnalisarIPP3(n){
+  if(!VENT_PONTOS.every(x => venturi.pontos[x])) return null;
+  let melhor = null;
+  for(const comb of combinacoes(VENT_PONTOS, n)){
+    const fK = interpPchipK(comb.map(x => venturi.pontos[x]));
+    let erroMax = 0, pior = null;
+    for(const x of VENT_PONTOS){
+      if(comb.includes(x)) continue;
+      const pt = venturi.pontos[x];
+      const e = Math.abs(qDeK(fK(pt.dp), pt.dp, pt.rho) / pt.real - 1);
+      if(e > erroMax){ erroMax = e; pior = x; }
+    }
+    if(!melhor || erroMax < melhor.erroMax) melhor = { pontos: comb, erroMax, pior };
+  }
+  return melhor;
+}
+
+/* ---- calibração de um ponto ---- */
+function ventAmostra(p1, p2){
+  if(!ventCal) return;
+  if(!Number.isFinite(p1) || !Number.isFinite(p2)){ ventCal.falha = 'sem leitura de P1 ou P2 durante a medição'; return; }
+  ventCal.dp.push(p1 - p2);
+  ventCal.rho.push(densidadeCO2(p1));
+}
+
+function ventAoVivoOk(){
+  const fresco = conectado && (performance.now() - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
+  return fresco && Number.isFinite(ventUltimoP1) && Number.isFinite(ventUltimoP2);
+}
+
+function ventIniciarCalibracao(n){
+  const inp = document.getElementById('ventReal' + n);
+  const real = parseFloat(String(inp.value).replace(',', '.'));
+  if(!(real > 0)){ ventMsg('Digite a vazão real medida no ponto de ' + n + ' L/min.', 'erro'); inp.focus(); return; }
+  if(!ventAoVivoOk() || ventCal){ ventMsg('Precisa estar Ao vivo, com P1 e P2 lendo, para calibrar.', 'erro'); return; }
+  const metodo = venturi.metodo;
+  ventCal = { n, real, ini: performance.now(), dp: [], rho: [], falha: null };
+  ventMsg('Medindo o ponto de ' + n + ' L/min... mantenha a vazão estável.', '');
+  ventRenderTabela();
+  const timer = setInterval(()=>{
+    const dec = performance.now() - ventCal.ini;
+    if(ventCal.falha || !conectado){
+      clearInterval(timer);
+      ventMsg('Calibração do ponto ' + n + ' cancelada: ' + (ventCal.falha || 'conexão perdida') + '.', 'erro');
+      ventCal = null; ventRenderTabela(); return;
+    }
+    if(dec < VENT_JANELA_MS){
+      ventMsg('Medindo o ponto de ' + n + ' L/min... ' + ((VENT_JANELA_MS - dec)/1000).toFixed(1) + ' s', '');
+      return;
+    }
+    clearInterval(timer);
+    const c = ventCal; ventCal = null;
+    if(c.dp.length < VENT_MIN_AMOSTRAS){
+      ventMsg('Poucas amostras (' + c.dp.length + ') no ponto ' + n + '. Verifique a conexão e tente de novo.', 'erro');
+      ventRenderTabela(); return;
+    }
+    const media = a => a.reduce((x,y)=>x+y, 0) / a.length;
+    const dp = media(c.dp), rho = media(c.rho);
+    const desv = Math.sqrt(media(c.dp.map(v => (v-dp)**2)));
+    if(!(dp > 0.05)){
+      ventMsg('ΔP médio de ' + dp.toFixed(2) + ' mmHg no ponto ' + n + ': muito baixo ou negativo. Confira se P1 está na entrada e P2 na garganta.', 'erro');
+      ventRenderTabela(); return;
+    }
+    const k = (c.real / 60000) / Math.sqrt(dp * MMHG_PA / rho);
+    const pt = { real: c.real, dp, rho, k, desv };
+    const agora = new Date().toISOString();
+    if(metodo === 'ipp3'){ venturi.ipp3.cal[n] = pt; venturi.ipp3.data = agora; }
+    else { venturi.pontos[n] = pt; venturi.data = agora; }
+    ventInvalidarK();
+    ventSalvar();
+    let aviso = '';
+    if(desv > 0.1 * dp) aviso = ' Atenção: o ΔP oscilou ' + (100*desv/dp).toFixed(0) + '% durante a medição; se possível, refaça com a vazão mais estável.';
+    const mono = ventChecarMonotonia();
+    if(mono) aviso += ' ' + mono;
+    ventMsg('Ponto de ' + n + ' L/min calibrado: ΔP médio ' + dp.toFixed(2) + ' mmHg.' + aviso, aviso ? 'aviso' : '');
+    ventRenderTudo();
+  }, 100);
+}
+
+function ventChecarMonotonia(){
+  const st = ventStore();
+  const feitos = ventNominais().filter(n => st[n]);
+  for(let i=1; i<feitos.length; i++){
+    const a = st[feitos[i-1]], b = st[feitos[i]];
+    if(b.dp <= a.dp) return 'O ΔP do ponto ' + feitos[i] + ' não ficou maior que o do ponto ' + feitos[i-1] + '; refaça um deles.';
+  }
+  return '';
+}
+
+/* ---- tela ---- */
+function ventMsg(txt, tipo){
+  const el = document.getElementById('ventMsg');
+  el.textContent = txt;
+  el.className = 'vent-msg' + (tipo ? ' ' + tipo : '');
+}
+function pct(e){ return (100*e).toFixed(1).replace('.', ',') + '%'; }
+
+function ventRenderTabela(){
+  const tb = document.getElementById('ventTbody');
+  const valores = {};
+  VENT_PONTOS.forEach(n => { const el = document.getElementById('ventReal' + n); if(el) valores[n] = el.value; });
+  const st = ventStore();
+  tb.innerHTML = '';
+  ventNominais().forEach(n => {
+    const pt = st[n];
+    const medindo = ventCal && ventCal.n === n;
+    const cd = pt ? ventCd(pt) : NaN;
+    const tr = document.createElement('tr');
+    tr.innerHTML =
+      '<td class="nom">' + n + ' L/min</td>' +
+      '<td><input id="ventReal' + n + '" type="number" step="0.1" min="0"></td>' +
+      '<td>' + (pt ? pt.dp.toFixed(2) : '—') + '</td>' +
+      '<td>' + (pt ? pt.k.toExponential(4) : '—') + '</td>' +
+      '<td>' + (Number.isFinite(cd) ? cd.toFixed(3) : '—') + '</td>' +
+      '<td class="' + (pt ? 'st-ok' : 'st-pend') + '">' + (medindo ? 'medindo...' : pt ? 'calibrado' : 'pendente') + '</td>' +
+      '<td><button class="vent-btn" id="ventBtn' + n + '">' + (pt ? 'Refazer' : 'Calibrar') + '</button></td>';
+    tb.appendChild(tr);
+    const inp = document.getElementById('ventReal' + n);
+    inp.value = (valores[n] !== undefined && valores[n] !== '') ? valores[n] : (pt ? pt.real : n);
+    const btn = document.getElementById('ventBtn' + n);
+    btn.disabled = !!ventCal || !ventAoVivoOk();
+    btn.onclick = () => ventIniciarCalibracao(n);
+  });
+  ventAtualizarEstado();
+}
+
+let ventSugestao = null;   // resultado da análise para o N escolhido
+function ventRenderAnalise(){
+  const el = document.getElementById('ventAnalise');
+  const n = parseInt(document.getElementById('ventIppN').value, 10);
+  const btn = document.getElementById('ventIppUsar');
+  el.innerHTML = '';
+  const linha = (partes) => { partes.forEach(([txt, cls]) => { const sp = document.createElement('span'); if(cls) sp.className = cls; sp.textContent = txt; el.appendChild(sp); }); };
+
+  ventSugestao = ventAnalisarIPP3(n);
+  if(ventSugestao){
+    const ok = ventSugestao.erroMax <= VENT_ERRO_MAX;
+    linha([
+      ['Melhor combinação com ' + n + ' pontos: ' + ventSugestao.pontos.join(', ') + ' L/min — erro máximo ' + pct(ventSugestao.erroMax) + ' (no ponto de ' + ventSugestao.pior + ' L/min). ', ''],
+      [ok ? 'APROVADO (até 5%)' : 'REPROVADO (acima de 5%): use mais pontos ou o método completo', ok ? 'ok' : 'ruim']
+    ]);
+    btn.disabled = !ok;
+    btn.textContent = 'Usar estes pontos no IPP3';
+  } else {
+    linha([['Sem a calibração completa (6 pontos) não dá para validar o IPP3. Padrão para ' + n + ' pontos: ' + IPP3_PADRAO[n].join(', ') + ' L/min — ', ''],
+           ['erro não validado', 'pend']]);
+    btn.disabled = false;
+    btn.textContent = 'Usar pontos padrão no IPP3';
+  }
+  const ip = venturi.ipp3;
+  if(ip && ip.pontos){
+    const br = document.createElement('br'); el.appendChild(br);
+    linha([['IPP3 configurado: ' + ip.pontos.join(', ') + ' L/min — ', ''],
+           ip.validado ? ['validado, erro máximo ' + pct(ip.erroMax), 'ok'] : ['não validado', 'pend']]);
+  }
+}
+
+function ventUsarIPP3(){
+  const n = parseInt(document.getElementById('ventIppN').value, 10);
+  if(ventSugestao){
+    if(ventSugestao.erroMax > VENT_ERRO_MAX) return;
+    const cal = {};
+    ventSugestao.pontos.forEach(x => { cal[x] = Object.assign({}, venturi.pontos[x]); });
+    venturi.ipp3 = { n, pontos: ventSugestao.pontos.slice(), cal, erroMax: ventSugestao.erroMax, validado: true, data: venturi.data };
+    ventMsg('IPP3 com ' + n + ' pontos (' + ventSugestao.pontos.join(', ') + ' L/min), usando os valores da calibração completa. Erro máximo ' + pct(ventSugestao.erroMax) + '.', '');
+  } else {
+    if(!confirm('Sem calibração completa, o erro do IPP3 não fica validado. Usar os pontos padrão ' + IPP3_PADRAO[n].join(', ') + ' L/min?')) return;
+    venturi.ipp3 = { n, pontos: IPP3_PADRAO[n].slice(), cal: {}, erroMax: null, validado: false, data: null };
+    ventMsg('IPP3 com os pontos padrão ' + IPP3_PADRAO[n].join(', ') + ' L/min. Calibre esses pontos no método IPP3.', 'aviso');
+  }
+  venturi.metodo = 'ipp3';
+  ventInvalidarK(); ventSalvar(); ventAplicarCampos(); ventRenderTudo();
+}
+
+function ventAtualizarEstado(){
+  const est = document.getElementById('ventEstado');
+  const det = document.getElementById('ventDetails');
+  const nom = ventNominais(), st = ventStore();
+  const feitos = nom.filter(n => st[n]).length;
+  const nomeMetodo = venturi.metodo === 'ipp3' ? 'IPP3 ' + nom.length + ' pontos' : 'completo';
+  document.getElementById('ventLegMetodo').textContent = 'Calibrada (' + nomeMetodo + ')';
+  document.getElementById('ventLegVazado').style.display = venturi.metodo === 'ipp3' ? '' : 'none';
+  if(venturi.fonte !== 'venturi'){
+    est.textContent = 'fonte: firmware'; est.className = 'vent-estado';
+    det.classList.remove('pendente');
+  } else if(ventCalibrado()){
+    const data = venturi.metodo === 'ipp3' ? venturi.ipp3.data : venturi.data;
+    const d = data ? new Date(data) : null;
+    est.textContent = nomeMetodo + ' — calibrado' + (d ? ' em ' + d.toLocaleDateString('pt-BR') + ' ' + d.toLocaleTimeString('pt-BR', {hour:'2-digit', minute:'2-digit'}) : '');
+    est.className = 'vent-estado ok';
+    det.classList.remove('pendente');
+  } else {
+    est.textContent = 'CALIBRAÇÃO NECESSÁRIA (' + nomeMetodo + ') — ' + feitos + ' de ' + nom.length + ' pontos';
+    est.className = 'vent-estado pend';
+    det.classList.add('pendente');
+    det.open = true;
+  }
+}
+
+/* ---- gráfico vazão x dP ---- */
+const COR_TEO = '#00a888', COR_CAL = '#e76624', COR_SUP = '#0B4A61';
+let ventGraf = null;   // escalas do último desenho, para o cursor
+function ventDesenharGrafico(cursorX){
+  const cv = document.getElementById('ventChart');
+  const ctx = cv.getContext('2d');
+  const W = cv.width, H = cv.height;
+  const pl = 62, pr = 18, pt = 16, pb = 46;
+  ctx.clearRect(0,0,W,H);
+
+  const pts = ventPontosAtivos();
+  const todos = VENT_PONTOS.map(n => venturi.pontos[n]).filter(Boolean);
+  const rhoRef = pts.length ? pts.reduce((a,p)=>a+p.rho,0)/pts.length : densidadeCO2(0);
+  const fK = ventCalibrado() ? ventFuncK() : null;
+  const dpMaxDados = Math.max(0, ...todos.map(p=>p.dp), ...pts.map(p=>p.dp),
+                              ventAoVivoOk() ? ventUltimoP1 - ventUltimoP2 : 0);
+  const xMax = Math.max(20, Math.ceil(dpMaxDados * 1.15 / 10) * 10);
+  const yMax = 50;
+  const X = v => pl + (v / xMax) * (W - pl - pr);
+  const Y = v => H - pb - (v / yMax) * (H - pt - pb);
+  ventGraf = { X, Y, xMax, yMax, pl, pr, pt, pb, W, H, rhoRef, fK };
+
+  // grade e eixos
+  ctx.font = '13px monospace'; ctx.lineWidth = 1;
+  for(let q=0; q<=yMax; q+=10){
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)'; ctx.beginPath(); ctx.moveTo(pl, Y(q)); ctx.lineTo(W-pr, Y(q)); ctx.stroke();
+    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillText(String(q), pl - 8, Y(q));
+  }
+  const passoX = xMax <= 40 ? 5 : xMax <= 100 ? 10 : 20;
+  for(let d=0; d<=xMax; d+=passoX){
+    ctx.strokeStyle = 'rgba(255,255,255,0.06)'; ctx.beginPath(); ctx.moveTo(X(d), pt); ctx.lineTo(X(d), H-pb); ctx.stroke();
+    ctx.fillStyle = '#BFD8E2'; ctx.textAlign = 'center'; ctx.textBaseline = 'top'; ctx.fillText(String(d), X(d), H - pb + 6);
+  }
+  ctx.fillStyle = '#F5F5F0'; ctx.font = '12px sans-serif';
+  ctx.textAlign = 'center'; ctx.textBaseline = 'bottom'; ctx.fillText('ΔP = P1 − P2 (mmHg)', (pl + W - pr)/2, H - 4);
+  ctx.fillStyle = '#BFD8E2'; ctx.font = '11px sans-serif'; ctx.textAlign = 'right'; ctx.textBaseline = 'bottom';
+  ctx.fillText('curvas e pontos referidos a ρ = ' + rhoRef.toFixed(3).replace('.', ',') + ' kg/m³', W - pr - 6, H - pb - 6);
+  ctx.save(); ctx.translate(16, (pt + H - pb)/2); ctx.rotate(-Math.PI/2); ctx.textBaseline = 'middle'; ctx.fillText('Vazão (L/min)', 0, 0); ctx.restore();
+
+  // corte de vazão baixa
+  ctx.strokeStyle = 'rgba(255,255,255,0.25)'; ctx.setLineDash([2,4]);
+  ctx.beginPath(); ctx.moveTo(pl, Y(VENT_CORTE_LMIN)); ctx.lineTo(W-pr, Y(VENT_CORTE_LMIN)); ctx.stroke(); ctx.setLineDash([]);
+
+  const curva = (fn, cor, tracejado) => {
+    ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.setLineDash(tracejado ? [7,6] : []);
+    ctx.beginPath(); let ini = false;
+    for(let i=0; i<=300; i++){
+      const d = xMax * i / 300, q = fn(d);
+      if(!Number.isFinite(q) || q > yMax*1.02){ ini = false; continue; }
+      if(!ini){ ctx.moveTo(X(d), Y(q)); ini = true; } else ctx.lineTo(X(d), Y(q));
+    }
+    ctx.stroke(); ctx.setLineDash([]);
+  };
+  curva(d => ventQTeorica(d, rhoRef), COR_TEO, true);
+  if(fK) curva(d => d > 0 ? qDeK(fK(d), d, rhoRef) : 0, COR_CAL, false);
+
+  // pontos medidos (calibração completa e, no IPP3, os pontos do IPP3)
+  // cada ponto foi medido com a sua densidade; referido à densidade das curvas:
+  // mesma velocidade na garganta -> Q_ref = Q_real (mesmo K) com dP escalado por rhoRef/rho
+  const marcador = (p, cheio) => {
+    const dpRef = p.dp * rhoRef / p.rho;
+    ctx.beginPath(); ctx.arc(X(dpRef), Y(p.real), 5.5, 0, 7);
+    ctx.fillStyle = cheio ? COR_CAL : COR_SUP; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = cheio ? COR_SUP : COR_CAL; ctx.stroke();
+  };
+  todos.forEach(p => marcador(p, venturi.metodo !== 'ipp3'));
+  if(venturi.metodo === 'ipp3') pts.forEach(p => marcador(p, true));
+
+  // ponto de operação ao vivo
+  if(ventAoVivoOk() && fK && venturi.fonte === 'venturi'){
+    const rhoV = densidadeCO2(ventUltimoP1);
+    const dReal = ventUltimoP1 - ventUltimoP2, d = dReal * rhoRef / rhoV;
+    if(d > 0 && d <= xMax){
+      const q = qDeK(fK(dReal), dReal, rhoV);
+      if(q <= yMax){
+        ctx.beginPath(); ctx.arc(X(d), Y(q), 7, 0, 7); ctx.fillStyle = '#F5F5F0'; ctx.fill();
+        ctx.lineWidth = 2; ctx.strokeStyle = COR_SUP; ctx.stroke();
+      }
+    }
+  }
+
+  // cursor
+  if(cursorX !== undefined && cursorX >= pl && cursorX <= W - pr){
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)'; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cursorX, pt); ctx.lineTo(cursorX, H - pb); ctx.stroke();
+  }
+}
+
+(function ventCursor(){
+  const cv = document.getElementById('ventChart'), tip = document.getElementById('ventTip');
+  const mover = (ev) => {
+    if(!ventGraf) return;
+    const r = cv.getBoundingClientRect(), esc = cv.width / r.width;
+    const cx = (ev.clientX - r.left) * esc;
+    const g = ventGraf;
+    if(cx < g.pl || cx > g.W - g.pr){ tip.style.display = 'none'; ventDesenharGrafico(); return; }
+    const d = (cx - g.pl) / (g.W - g.pl - g.pr) * g.xMax;
+    ventDesenharGrafico(cx);
+    const qt = ventQTeorica(d, g.rhoRef);
+    const qc = g.fK && d > 0 ? qDeK(g.fK(d), d, g.rhoRef) : NaN;
+    tip.textContent = '';
+    const lin = t => { const div = document.createElement('div'); div.textContent = t; tip.appendChild(div); };
+    lin('ΔP ' + d.toFixed(2) + ' mmHg');
+    lin('Teórica  ' + (Number.isFinite(qt) ? qt.toFixed(1) + ' L/min' : '-- (falta D1/D2)'));
+    lin('Calibrada ' + (Number.isFinite(qc) ? qc.toFixed(1) + ' L/min' : '-- (sem calibração)'));
+    if(Number.isFinite(qt) && Number.isFinite(qc)) lin('Cd equiv. ' + (qc/qt).toFixed(3));
+    tip.style.display = 'block';
+    const x = (ev.clientX - r.left), y = (ev.clientY - r.top);
+    tip.style.left = Math.min(x + 14, r.width - tip.offsetWidth - 4) + 'px';
+    tip.style.top  = Math.max(y - tip.offsetHeight - 10, 0) + 'px';
+  };
+  cv.addEventListener('pointermove', mover);
+  cv.addEventListener('pointerleave', () => { tip.style.display = 'none'; ventDesenharGrafico(); });
+})();
+
+function ventRenderTudo(){ ventRenderTabela(); ventRenderAnalise(); ventDesenharGrafico(); }
+
+/* ---- dP e densidade ao vivo + ponto no gráfico (5 Hz) ---- */
+setInterval(()=>{
+  const ok = ventAoVivoOk();
+  document.getElementById('ventDp').textContent  = ok ? (ventUltimoP1 - ventUltimoP2).toFixed(2) : '--.--';
+  document.getElementById('ventRho').textContent = ok ? densidadeCO2(ventUltimoP1).toFixed(3) : '--.---';
+  if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok; });
+  if(document.getElementById('ventTip').style.display !== 'block') ventDesenharGrafico();
+}, 200);
+
+/* ---- salvar / carregar / exportar / importar ---- */
+function ventSalvar(){
+  try{ localStorage.setItem(VENT_STORAGE, JSON.stringify(venturi)); }
+  catch(e){ ventMsg('Não foi possível salvar a calibração neste navegador; use Exportar para guardar.', 'aviso'); }
+}
+function ventValidarPonto(p){
+  return (p && [p.real, p.dp, p.rho, p.k].every(x => Number.isFinite(Number(x)))
+          && p.real > 0 && p.dp > 0 && p.rho > 0 && p.k > 0)
+    ? { real:+p.real, dp:+p.dp, rho:+p.rho, k:+p.k, desv:Number(p.desv) || 0 } : null;
+}
+function ventValidar(obj){
+  if(!obj || typeof obj !== 'object' || typeof obj.pontos !== 'object') return null;
+  const v = { fonte: obj.fonte === 'firmware' ? 'firmware' : 'venturi',
+              metodo: obj.metodo === 'ipp3' ? 'ipp3' : 'completo',
+              d1: Number(obj.d1) || 0, d2: Number(obj.d2) || 0, pontos: {}, data: obj.data || null,
+              ipp3: { n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null } };
+  VENT_PONTOS.forEach(n => { const p = ventValidarPonto(obj.pontos[n]); if(p) v.pontos[n] = p; });
+  const ip = obj.ipp3;
+  if(ip && Array.isArray(ip.pontos)){
+    const ps = ip.pontos.map(Number).filter(x => VENT_PONTOS.includes(x));
+    if(ps.length >= 2 && ps.length <= 5){
+      v.ipp3.n = ps.length; v.ipp3.pontos = ps.sort((a,b)=>a-b);
+      v.ipp3.erroMax = Number.isFinite(Number(ip.erroMax)) ? Number(ip.erroMax) : null;
+      v.ipp3.validado = !!ip.validado && v.ipp3.erroMax !== null;
+      v.ipp3.data = ip.data || null;
+      ps.forEach(n => { const p = ventValidarPonto(ip.cal && ip.cal[n]); if(p) v.ipp3.cal[n] = p; });
+    }
+  }
+  return v;
+}
+function ventCarregar(){
+  try{
+    const raw = localStorage.getItem(VENT_STORAGE);
+    if(raw){ const v = ventValidar(JSON.parse(raw)); if(v) venturi = v; }
+  }catch(e){}
+}
+
+document.getElementById('ventExport').onclick = ()=>{
+  const dados = Object.assign({ tipo:'calibracao-venturi', painel:'r18',
+    pontos_nominais: VENT_PONTOS, p_atm_mmHg: P_ATM_MMHG, t_gas_C: T_GAS_C }, venturi);
+  const blob = new Blob([JSON.stringify(dados, null, 2)], { type:'application/json' });
+  const d = new Date(), z = x => String(x).padStart(2,'0');
+  const nome = 'calibracao_venturi_' + d.getFullYear() + z(d.getMonth()+1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()) + '.json';
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  ventMsg('Calibração exportada: ' + nome, '');
+};
+document.getElementById('ventImportBtn').onclick = ()=> document.getElementById('ventImport').click();
+document.getElementById('ventImport').onchange = (ev)=>{
+  const f = ev.target.files[0]; ev.target.value = '';
+  if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    let v = null;
+    try{ v = ventValidar(JSON.parse(r.result)); }catch(e){}
+    if(!v){ ventMsg('Arquivo de calibração inválido.', 'erro'); return; }
+    venturi = v; ventInvalidarK(); ventSalvar(); ventAplicarCampos(); ventRenderTudo();
+    ventMsg('Calibração importada (' + (venturi.metodo === 'ipp3' ? 'IPP3' : 'completo') + ').', '');
+  };
+  r.readAsText(f);
+};
+document.getElementById('ventRecal').onclick = ()=>{
+  const ipp = venturi.metodo === 'ipp3';
+  if(!confirm(ipp ? 'Apagar os pontos do IPP3 e calibrar de novo? (a calibração completa é mantida)'
+                  : 'Apagar todos os pontos da calibração completa e começar de novo?')) return;
+  if(ipp){ venturi.ipp3.cal = {}; venturi.ipp3.data = null; }
+  else { venturi.pontos = {}; venturi.data = null; }
+  ventInvalidarK(); ventSalvar(); ventRenderTudo();
+  ventMsg('Calibração apagada. Calibre os pontos para voltar a mostrar a vazão.', 'aviso');
+};
+document.getElementById('ventFonte').onchange = (ev)=>{
+  venturi.fonte = ev.target.value; ventSalvar(); ventAtualizarEstado();
+};
+document.getElementById('ventMetodo').onchange = (ev)=>{
+  if(ventCal){ ev.target.value = venturi.metodo; return; }
+  venturi.metodo = ev.target.value; ventInvalidarK(); ventSalvar(); ventRenderTudo();
+};
+document.getElementById('ventIppN').onchange = ()=> ventRenderAnalise();
+document.getElementById('ventIppUsar').onclick = ()=> ventUsarIPP3();
+['ventD1','ventD2'].forEach(id => {
+  document.getElementById(id).oninput = (ev)=>{
+    const v = parseFloat(String(ev.target.value).replace(',', '.'));
+    if(id === 'ventD1') venturi.d1 = v > 0 ? v : 0; else venturi.d2 = v > 0 ? v : 0;
+    ventSalvar(); ventRenderTabela(); ventDesenharGrafico();
+  };
+});
+function ventAplicarCampos(){
+  document.getElementById('ventFonte').value = venturi.fonte;
+  document.getElementById('ventMetodo').value = venturi.metodo;
+  document.getElementById('ventIppN').value = String(venturi.ipp3.n || 3);
+  document.getElementById('ventD1').value = venturi.d1 || '';
+  document.getElementById('ventD2').value = venturi.d2 || '';
+}
+
+ventCarregar();
+ventAplicarCampos();
+ventRenderTudo();
+gaugeVazao.rotuloNaN = 'CALIBRAR';
 
 /* ============ Alarme de sobrepressão (P1 ou P2 > 100 mmHg) ============ */
 const alarmBar = document.getElementById('alarmBar');
