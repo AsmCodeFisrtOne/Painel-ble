@@ -13,7 +13,16 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32_envio/painel_serial.c/.h` — rotina de envio no STM32 (HAL)
 
-## Protocolo (8 bytes, igual nos dois trechos)
+## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
+
+```
+SP160 A4 --I2C1--> G491 (U12) <--USART2 (PB4)-- G431 (U13) <--I2C1-- SP160 A5
+                       |                         (P2: 0x5A | int16 LE 0,1 mmHg | XOR)
+                       +--UART4 PC10 -> J19 pino 3 --> ESP32 GPIO16 --USB--> PC
+P1 = SP160 A4 (G491)   P2 = SP160 A5 (G431)   Vazão = 0 (sem sensor por enquanto)
+```
+
+## Protocolo do painel (8 bytes, igual nos dois trechos)
 
 | Byte | Conteúdo | Formato |
 |---|---|---|
@@ -23,15 +32,26 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 | 5–6 | Vazão | uint16 little-endian, 0,1 L/min |
 | 7 | checksum | XOR dos bytes 1 a 6 |
 
+P1 ou P2 = `0x7FFF` significa **sem leitura** (sensor sem resposta, link do G431 parado ou zeragem em andamento). O manômetro mostra "SEM LEITURA" e o visor "--.-".
+
 Exemplo: P1 = 25,3, P2 = 12,0, Vazão = 30,5 → `A5 FD 00 78 00 31 01 B5`
 
-Taxa sugerida: 50 Hz (400 bytes/s, folga enorme em 115200).
+O G491 manda a 50 Hz; os SP160 são lidos a 100 Hz.
 
-## Ligações
-- STM32 TX → GPIO16 (RX2) do ESP32
-- GND do insuflador → GND do ESP32 (obrigatório)
-- Os dois são 3,3 V: ligação direta, sem conversor de nível
-- USB do NodeMCU → PC
+## Ligações (placa Insuflador rev0, conector J19 "ESP32 / MOTHERBOARD")
+
+| J19 | Sinal na placa | Liga no NodeMCU |
+|---|---|---|
+| 1 | +3V3 | **não ligar** (o ESP32 é alimentado pela USB) |
+| 2 | GND (via ferrite E8) | GND |
+| 3 | TX4 — PC10 do U12 (G491), TTL 3,3 V, via R118 1k | GPIO16 (RX2) |
+| 4 | RX4 — PC11 do U12, via R119 1k | GPIO17 (TX2) — opcional |
+| 5 | RS-232 TX (MAX3232, ±5 V) | **nunca ligar** |
+| 6 | RS-232 RX | **nunca ligar** |
+
+- Deixar **JP4 e JP5 abertos** (com eles fechados a UART4 também vai para o MAX3232).
+- USB do NodeMCU → PC.
+- **Não usar a USART2 (PB3/PB4)**: é o link entre o G491 (U12) e o G431 (U13).
 
 ## Painel
 - Abrir o `index.html` no **Chrome ou Edge do computador** (funciona direto do arquivo, `file://`, ou pelo GitHub Pages). Firefox e Safari não têm Web Serial.
@@ -43,14 +63,19 @@ Taxa sugerida: 50 Hz (400 bytes/s, folga enorme em 115200).
 ## Teste sem o insuflador
 No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave. O ESP32 passa a gerar dados de teste a 50 Hz, e P1 sobe até 110 mmHg para disparar o alarme.
 
-## STM32
-1. No CubeMX, habilite a UART escolhida em 115200 8N1 **com interrupção global (NVIC)**.
-2. Copie `painel_serial.c` e `painel_serial.h` para `Core/Src` e `Core/Inc`.
-3. No `main.c`:
-```c
-#include "painel_serial.h"
-...
-PainelSerial_Init(&huart2);             /* depois do MX_USART2_UART_Init() */
-...
-PainelSerial_Enviar(p1, p2, vazao);     /* a cada 20 ms */
-```
+## STM32 (`firmware/stm32_g491_principal/main.c` e `firmware/stm32_g431_supervisor/main.c`)
+
+Para cada MCU:
+1. No STM32CubeIDE, crie o projeto para o chip (**STM32G491RETx** no U12, **STM32G431K8Tx** no U13), com o SWD habilitado.
+2. Habilite os periféricos só para os módulos HAL entrarem no projeto:
+   - G491: I2C1 (PA15/PB7), USART2 (PB3/PB4), UART4 (PC10/PC11)
+   - G431: I2C1 (PA15/PB7), USART2 (PB3/PB4)
+3. Gere o código e **substitua o `Core/Src/main.c`** pelo arquivo deste pacote. O clock é HSI 16 MHz, sem PLL (o padrão do CubeMX).
+4. Grave pelo J8 (G491) e pelo J12 (G431).
+
+Comportamento:
+- Na partida, cada MCU espera 120 ms (tempo de partida do SP160) e mede o zero durante 1 s. **O tubo precisa estar aberto para a atmosfera ao ligar.** Para desativar a zeragem, use `#define ZERAR_NA_PARTIDA 0`.
+- O SP160 fica na faixa padrão de 160 inH2O (cerca de ±299 mmHg, 0,01 mmHg por contagem). O firmware só lê, não escreve nos registradores do sensor.
+- O G491 alterna o WDI (PC1) do MAX6369 a cada volta do laço. Sem isso, o watchdog reseta o G491.
+- Válvulas, PVQ33, aquecedor, exaustor e EMERGÊNCIA não são configurados: ficam no estado de reset (alta impedância), como a placa define.
+- Se o I2C falhar 10 vezes seguidas, o periférico é reiniciado.
