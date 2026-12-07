@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r15
+  Rev: r16
   Changelog:
+    r16 - P1/P2 = 0x7FFF = "sem leitura": o manômetro mostra SEM LEITURA,
+          visor "--.-" e o ponteiro volta a zero (para quando o STM32 não
+          consegue ler o SP160 ou o link G431 -> G491 cai).
     r15 - Simplificação total: só 3 manômetros (P1, P2, Vazão), mesmos desenhos.
           Bluetooth removido: o painel lê pela Web Serial (Chrome/Edge no PC),
           via ESP32 NodeMCU fazendo ponte UART2 (insuflador) -> USB (PC).
@@ -13,8 +16,6 @@
           esquema do Venturi e barra de informações.
           Service worker passa a buscar primeiro na rede (antes ficava preso
           na versão em cache).
-          P1/P2 = 0x7FFF significa "sem leitura" (sensor com falha ou ainda
-          não lido): o manômetro mostra SEM LEITURA e o visor "----".
     r14 e anteriores - versão BLE (ver histórico do repositório).
 -->
 <html lang="pt-BR">

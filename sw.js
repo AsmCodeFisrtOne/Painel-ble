@@ -1,5 +1,5 @@
-// r15: busca primeiro na rede (sempre pega a versão nova); cache só como reserva offline
-const CACHE = 'painel-serial-r15';
+// r16: busca primeiro na rede (sempre pega a versão nova); cache só como reserva offline
+const CACHE = 'painel-serial-r16';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e)=>{

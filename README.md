@@ -1,11 +1,14 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r17
+# Painel Serial — P1 / P2 / Vazão — pacote r18
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
-| r17 | r15 | r1 | r2 | r2 |
+| r18 | r16 | r1 | r2 | r2 |
+| r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r18: painel r16 (tratamento de "sem leitura", que já estava no r16/r17 sem a revisão ter sido incrementada — corrigido aqui; o * na tabela marca isso).
 
 r17: projetos completos dos dois STM32 (HAL da ST, startup, linker script, Makefile), já compilados: os `.hex` estão em `firmware/stm32/binarios`, prontos para o STM32CubeProgrammer. Sem MX.
 
