@@ -1,4 +1,12 @@
-# Painel Serial — P1 / P2 / Vazão (r15)
+# Painel Serial — P1 / P2 / Vazão — pacote r16
+
+## Revisões
+| Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
+|---|---|---|---|---|
+| r16 | r15 | r1 | r2 | r2 |
+| r15 | r15 | r1 | r1 | r1 |
+
+r16: firmware dos dois STM32 com todos os pinos configurados conforme o esquemático Insuflador_rev0, clock pelo cristal de 40 MHz (150 MHz) e SP160 em 80 inH2O com filtro de 50 Hz.
 
 Painel com 3 manômetros (Pressão P1, Pressão P2, Vazão) que lê os dados do insuflador pela USB do PC.
 
@@ -63,19 +71,29 @@ O G491 manda a 50 Hz; os SP160 são lidos a 100 Hz.
 ## Teste sem o insuflador
 No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave. O ESP32 passa a gerar dados de teste a 50 Hz, e P1 sobe até 110 mmHg para disparar o alarme.
 
-## STM32 (`firmware/stm32_g491_principal/main.c` e `firmware/stm32_g431_supervisor/main.c`)
+## STM32 (`firmware/stm32_g491_principal/main.c` e `firmware/stm32_g431_supervisor/main.c`) — r2
 
 Para cada MCU:
-1. No STM32CubeIDE, crie o projeto para o chip (**STM32G491RETx** no U12, **STM32G431K8Tx** no U13), com o SWD habilitado.
+1. No STM32CubeIDE, crie o projeto para o chip (**STM32G491RETx** no U12, **STM32G431K8Tx** no U13).
 2. Habilite os periféricos só para os módulos HAL entrarem no projeto:
-   - G491: I2C1 (PA15/PB7), USART2 (PB3/PB4), UART4 (PC10/PC11)
-   - G431: I2C1 (PA15/PB7), USART2 (PB3/PB4)
-3. Gere o código e **substitua o `Core/Src/main.c`** pelo arquivo deste pacote. O clock é HSI 16 MHz, sem PLL (o padrão do CubeMX).
+   - G491: I2C1, I2C2, I2C3, SPI1, USART2, UART4
+   - G431: I2C1, USART2
+3. Gere o código e **substitua o `Core/Src/main.c`** pelo arquivo deste pacote. O clock e todos os pinos são configurados no próprio `main.c` (a tabela completa está no cabeçalho de cada um).
 4. Grave pelo J8 (G491) e pelo J12 (G431).
 
-Comportamento:
-- Na partida, cada MCU espera 120 ms (tempo de partida do SP160) e mede o zero durante 1 s. **O tubo precisa estar aberto para a atmosfera ao ligar.** Para desativar a zeragem, use `#define ZERAR_NA_PARTIDA 0`.
-- O SP160 fica na faixa padrão de 160 inH2O (cerca de ±299 mmHg, 0,01 mmHg por contagem). O firmware só lê, não escreve nos registradores do sensor.
-- O G491 alterna o WDI (PC1) do MAX6369 a cada volta do laço. Sem isso, o watchdog reseta o G491.
-- Válvulas, PVQ33, aquecedor, exaustor e EMERGÊNCIA não são configurados: ficam no estado de reset (alta impedância), como a placa define.
-- Se o I2C falhar 10 vezes seguidas, o periférico é reiniciado.
+Clock: cristal de 40 MHz → PLL 150 MHz. Se o cristal não partir em 20 ms, o firmware segue em HSI 16 MHz. O LED mostra qual: **LD1/LD2 piscando a 1 Hz = cristal, 4 Hz = HSI**.
+
+Estado dos atuadores (só teste de sensores):
+- G491: válvulas (PB0/PB1/PB2), PVQ33_ENABLE (PC13), aquecedor (PB5) e exaustor (PA12) em 0. CS do MAX22216 (PA4) em 1 (inativo).
+- G431: **EMERGÊNCIA (PB5) em 1**, o mesmo nível que o pull-up R60 dá sem firmware. Com ela ativa, as válvulas de entrada e saída ficam bloqueadas (U1/U3) e a de escape é comandada (U2). PVQ33_ENABLE (PB6) em 0.
+- G491: o WDI (PC1) do MAX6369 é alternado desde antes do clock. Pelo SET2=1, SET1=0, SET0=0, o timeout mínimo é 100 ms.
+
+SP160:
+- Na partida, cada MCU espera 50 ms, escreve Mode = 0x89 (80 inH2O, filtro 50 Hz) e Rate = 0x00 (automático, 100 Hz), espera 70 ms e mede o zero durante 1 s. **O tubo precisa estar aberto para a atmosfera ao ligar.**
+- **A escrita I2C (2 bytes: Mode, Rate) não está descrita no datasheet que consultei.** Segue a mesma ordem do SPI. Se a escrita for recusada (NACK), o firmware usa a faixa padrão de 160 inH2O. Mesmo com ACK, confira na bancada com uma pressão conhecida: se a leitura sair com a metade do valor esperado, a faixa não mudou. Nesse caso, use `#define SP160_CONFIGURAR 0`.
+
+## Observações do esquemático (Insuflador_rev0)
+- **Exaustor sem MCU:** o driver do exaustor (U21, MCP1416) está na rede `PWM_EXAUSTOR_474`, que só vai ao TP11 e ao R83. O PA12 do G491 está na `PWM_EXAUSTOR_491`, que não tem mais nada ligado. Do jeito que está, nenhum processador comanda o exaustor.
+- **PA3/PA4 do G431 soltos:** estão nas redes `ADC_V5500_474` e `ADC_RATIO_474`, que só têm o próprio pino. Os sinais reais estão em `ADC_V5500_491`/`ADC_RATIO_491` (só no G491).
+- **TP11** tem o texto "PWM_AQUECEDOR", mas está na rede do exaustor (o do aquecedor é o TP15).
+- Os três pontos parecem sobras do rótulo `_474` de quando o principal era G474.
