@@ -1,8 +1,13 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r19
+  Rev: r20
   Changelog:
+    r20 - Enquanto o aviso de zeragem está aberto (calibrando ou zero
+          concluído), os três manômetros ficam em zero mostrando ZERANDO /
+          ZERO OK; a pressão só aparece quando o aviso fecha. O alarme de
+          sobrepressão continua avaliando os valores reais e, se disparar,
+          tira o aviso da frente na hora.
     r19 - Aviso de zeragem (cartão central): abre sozinho quando a placa mede o
           zero dos SP160 ao ligar (código 0x7FFE, firmware r3) e fecha sozinho
           no mínimo 2 s depois, se o zero deu certo. Falha no zero (0x7FFD):
@@ -630,6 +635,17 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
   }
   zeroAtualizar(e1, e2);
+
+  // aviso de zeragem aberto: manômetros parados em zero até o aviso fechar,
+  // a não ser que um valor real passe do limite do alarme (aí o aviso sai da frente)
+  const sobre = p1 > LIMITE_ALARME_MMHG || p2 > LIMITE_ALARME_MMHG;
+  if(sobre && zp.estado !== 'fechado' && !zp.oculto){ zp.oculto = true; zeroRender(); }
+  if((zp.estado === 'zerando' || zp.estado === 'sucesso') && !zp.oculto){
+    const rot = e => e === 'zerando' ? 'ZERANDO' : e === 'falha' ? 'FALHA NO ZERO' : 'ZERO OK';
+    gaugeP1.target = NaN;    gaugeP1.rotuloNaN = rot(e1);
+    gaugeP2.target = NaN;    gaugeP2.rotuloNaN = rot(e2);
+    gaugeVazao.target = NaN; gaugeVazao.rotuloNaN = zp.estado === 'zerando' ? 'ZERANDO' : 'ZERO OK';
+  }
   ventAmostra(p1, p2);
   avaliarAlarme(p1, p2);
 }

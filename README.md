@@ -1,8 +1,9 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r23
+# Painel Serial — P1 / P2 / Vazão — pacote r24
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r24 | r20 | r3 | r3 | r3 |
 | r23 | r19 | r2 | r3 | r3 |
 | r22 | r18 | r1 | r2 | r2 |
 | r21 | r18 | r1 | r2 | r2 |
@@ -12,6 +13,8 @@
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r24: com o aviso de zeragem aberto, os manômetros ficam em zero (ZERANDO / ZERO OK) e a pressão só aparece quando o aviso fecha. Sobrepressão real tira o aviso da frente na hora. O ESP32 simulado passa a começar em 0 depois da zeragem.
 
 r23: aviso de zeragem. Firmwares r3 mandam 0x7FFE (zerando) e 0x7FFD (falha no zero), e o zero só é aceito se ficar até 3 mmHg e estável. O painel r19 mostra um cartão central que abre sozinho e fecha sozinho (mínimo de 2 s) quando o zero dá certo; na falha, fica vermelho. ESP32 r2 simula a zeragem. Guia de calibração r2.
 
@@ -144,7 +147,8 @@ Mesmo método do IPP3 do dosador: interpolação **PCHIP** (cúbica de Hermite m
 ## Teste sem o insuflador
 No `esp32_ponte_serial.ino`, mude `#define MODO_SIMULADO 0` para `1` e grave.
 - Ao ligar, o ESP32 simula **1,5 s de zeragem**: o painel mostra o cartão "Calibrando o zero", que fecha sozinho.
-- Depois gera dados a 50 Hz, com P1 subindo até 110 mmHg para disparar o alarme.
+- Depois gera dados a 50 Hz, começando em 0, com P1 subindo devagar até 110 mmHg para disparar o alarme.
+- O painel precisa já estar conectado quando o ESP32 liga. Conecte primeiro e depois aperte o EN/RST.
 - Para ver a zeragem de novo, aperte o botão EN/RST do NodeMCU.
 
 ## STM32 — projetos completos (`firmware/stm32/`)
