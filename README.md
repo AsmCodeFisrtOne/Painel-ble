@@ -1,12 +1,15 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r18
+# Painel Serial — P1 / P2 / Vazão — pacote r19
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r19 | r16 | r1 | r2 | r2 |
 | r18 | r16 | r1 | r2 | r2 |
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r19: projetos STM32 também em CMake (formato do STM32CubeMX), para abrir e depurar no STM32CubeIDE 2.x. O código do firmware não mudou.
 
 r18: painel r16 (tratamento de "sem leitura", que já estava no r16/r17 sem a revisão ter sido incrementada — corrigido aqui; o * na tabela marca isso).
 
@@ -107,14 +110,31 @@ STM32_Programmer_CLI.exe -c port=SWD mode=UR -w "C:\caminho\firmware\stm32\binar
 ```
 (troque `C:\caminho` pela pasta onde você descompactou o zip; um comando por vez, com o ST-LINK no conector certo)
 
-### Recompilar (se mudar o código)
-Precisa do arm-none-eabi-gcc e do make no PATH:
+### Abrir no STM32CubeIDE 2.2 (editar e depurar)
+Cada projeto traz `CMakeLists.txt`, `CMakePresets.json` (Debug/Release) e `cmake/gcc-arm-none-eabi.cmake`, no mesmo formato que o STM32CubeMX gera para CMake. Não precisa do MX.
+1. *File > Import...*, procurar por **CMake** e escolher a importação de projeto CMake existente (o nome exato do item muda entre versões da 2.x).
+2. Apontar para a pasta `firmware/stm32/insuflador_g491` (depois repetir para `insuflador_g431`).
+3. *Build* no preset Debug. A saída fica em `build/Debug/` (`.elf`, `.hex`, `.bin`).
+4. Para depurar: *Debug As > STM32 C/C++ Application*, com ST-LINK (GDB server), no J8 (G491) ou J12 (G431).
+
+Testado aqui com CMake 3.28 + Ninja + arm-none-eabi-gcc 15.2: Debug e Release compilam sem avisos.
+
+### Recompilar pela linha de comando (alternativa ao CubeIDE)
+Com CMake (precisa do cmake, do ninja e do arm-none-eabi-gcc no PATH):
+```
+cd firmware/stm32/insuflador_g491
+cmake --preset Release
+cmake --build --preset Release
+```
+Saída em `build/Release/insuflador_g491.hex`.
+
+Ou com Makefile (precisa do make e do arm-none-eabi-gcc no PATH):
 ```
 cd firmware/stm32/insuflador_g491
 make clean
 make
 ```
-Saída em `build/insuflador_g491.hex`. No STM32CubeIDE dá para abrir como *File > Import > C/C++ > Existing Code as Makefile Project*.
+Saída em `build/insuflador_g491.hex`.
 
 ### Comportamento
 Clock: cristal de 40 MHz → PLL 150 MHz. Se o cristal não partir em 20 ms, o firmware segue em HSI 16 MHz. O LED mostra qual: **LD1/LD2 piscando a 1 Hz = cristal, 4 Hz = HSI**. Os dois piscando confirma que os dois processadores estão rodando.
