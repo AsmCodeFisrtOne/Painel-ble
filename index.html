@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r20
+  Rev: r21
   Changelog:
+    r21 - Recalibrar tudo apaga TODOS os pontos: calibração completa e IPP3
+          (a validação do IPP3 dependia da completa). O método volta para
+          Completo e os pontos do IPP3 voltam ao padrão. D1, D2 e a fonte da
+          vazão são mantidos.
+          Ao perder a conexão (USB desconectada ou sem dados por 1 s), os
+          ponteiros voltam a zero e o visor mostra "--.-" (antes congelavam
+          no último valor).
     r20 - Enquanto o aviso de zeragem está aberto (calibrando ou zero
           concluído), os três manômetros ficam em zero mostrando ZERANDO /
           ZERO OK; a pressão só aparece quando o aviso fecha. O alarme de
@@ -352,7 +359,7 @@
         <button class="vent-btn sec" id="ventExport">Exportar calibração</button>
         <button class="vent-btn sec" id="ventImportBtn">Importar calibração</button>
         <input type="file" id="ventImport" accept=".json,application/json" hidden>
-        <button class="vent-btn perigo" id="ventRecal">Recalibrar tudo</button>
+        <button class="vent-btn perigo" id="ventRecal">Recalibrar tudo (apaga todos os pontos)</button>
       </div>
       <div class="vent-msg" id="ventMsg"></div>
       <div class="vent-nota">
@@ -577,8 +584,10 @@ function frame(ts){
       g.display += (g.target - g.display) * 0.25;   // suavização
       g.draw(g.display, 'AO VIVO');
     } else {
-      // sem conexão ou sem dados: congela no último valor
-      g.draw(g.display, !conectado ? (anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO') : 'SEM DADOS');
+      // sem conexão ou sem dados: ponteiro volta a zero e o visor mostra "--.-"
+      g.display += (g.cfg.min - g.display) * 0.15;
+      if(Math.abs(g.display - g.cfg.min) < 0.05) g.display = g.cfg.min;
+      g.draw(g.display, !conectado ? (anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO') : 'SEM DADOS', anyDataReceived);
     }
   });
   requestAnimationFrame(frame);
@@ -1241,13 +1250,15 @@ document.getElementById('ventImport').onchange = (ev)=>{
   r.readAsText(f);
 };
 document.getElementById('ventRecal').onclick = ()=>{
-  const ipp = venturi.metodo === 'ipp3';
-  if(!confirm(ipp ? 'Apagar os pontos do IPP3 e calibrar de novo? (a calibração completa é mantida)'
-                  : 'Apagar todos os pontos da calibração completa e começar de novo?')) return;
-  if(ipp){ venturi.ipp3.cal = {}; venturi.ipp3.data = null; }
-  else { venturi.pontos = {}; venturi.data = null; }
-  ventInvalidarK(); ventSalvar(); ventRenderTudo();
-  ventMsg('Calibração apagada. Calibre os pontos para voltar a mostrar a vazão.', 'aviso');
+  if(ventCal) return;
+  if(!confirm('Apagar TODOS os pontos (calibração completa e IPP3) e começar de novo?\n\n' +
+              'Dica: use Exportar antes, se quiser guardar a calibração atual.')) return;
+  venturi.pontos = {}; venturi.data = null;
+  const nIpp = venturi.ipp3.n || 3;   // escolha do IPP3 vinha da calibração apagada: volta ao padrão
+  venturi.ipp3 = { n: nIpp, pontos: IPP3_PADRAO[nIpp].slice(), cal: {}, erroMax: null, validado: false, data: null };
+  venturi.metodo = 'completo';
+  ventInvalidarK(); ventSalvar(); ventAplicarCampos(); ventRenderTudo();
+  ventMsg('Todos os pontos foram apagados. Faça a calibração completa (6 pontos) para voltar a mostrar a vazão.', 'aviso');
 };
 document.getElementById('ventFonte').onchange = (ev)=>{
   venturi.fonte = ev.target.value; ventSalvar(); ventAtualizarEstado();

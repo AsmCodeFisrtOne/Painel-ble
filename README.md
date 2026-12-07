@@ -1,8 +1,9 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r24
+# Painel Serial — P1 / P2 / Vazão — pacote r25
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r25 | r21 | r3 | r3 | r3 |
 | r24 | r20 | r3 | r3 | r3 |
 | r23 | r19 | r2 | r3 | r3 |
 | r22 | r18 | r1 | r2 | r2 |
@@ -13,6 +14,8 @@
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r25: painel r21. *Recalibrar tudo* apaga todos os pontos (completo e IPP3) e volta ao método Completo. Ao perder a conexão, os ponteiros voltam a zero. Guia de calibração r3.
 
 r24: com o aviso de zeragem aberto, os manômetros ficam em zero (ZERANDO / ZERO OK) e a pressão só aparece quando o aviso fecha. Sobrepressão real tira o aviso da frente na hora. O ESP32 simulado passa a começar em 0 depois da zeragem.
 
@@ -44,7 +47,7 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `manifest.json`, `sw.js`, `icon.svg` — permitem instalar como app no Chrome/Edge
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32/` — projetos completos e `.hex` prontos dos dois STM32
-- `docs/Guia_Calibracao_Venturi_r2.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
+- `docs/Guia_Calibracao_Venturi_r3.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
 
 ## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
 
@@ -119,7 +122,7 @@ Q = K · √(ΔP / ρ)
 **Salvar e recalibrar**
 - A calibração fica salva no navegador.
 - **Exportar** gera um `.json` para guardar ou levar a outro PC. **Importar** carrega esse arquivo.
-- **Refazer** recalibra um ponto. **Recalibrar tudo** apaga os 6 pontos, depois de confirmar.
+- **Refazer** recalibra um ponto. **Recalibrar tudo** apaga **todos** os pontos (completo e IPP3), depois de confirmar, e volta ao método Completo.
 - D1/D2 são opcionais e servem só para mostrar o Cd de cada ponto (entre 0,9 e 0,99 indica um Venturi coerente).
 - O seletor **Fonte da vazão** troca entre o Venturi e o valor que vier do firmware (sensor de vazão, no futuro).
 
@@ -134,7 +137,7 @@ Mesmo método do IPP3 do dosador: interpolação **PCHIP** (cúbica de Hermite m
 1. Faça uma vez a calibração **completa** (6 pontos).
 2. Em *Pontos no IPP3*, escolha quantos pontos (2 a 5). O painel testa todas as combinações, monta o PCHIP de cada uma e mede o erro nos pontos que ficaram de fora. Depois mostra a melhor combinação e o erro máximo dela.
 3. Erro de **até 5%** na vazão: **APROVADO** e o botão *Usar estes pontos no IPP3* fica liberado. Acima disso, a combinação é reprovada.
-4. No método IPP3, as recalibrações pedem só os pontos escolhidos. *Recalibrar tudo* apaga só os pontos do IPP3 e mantém a calibração completa.
+4. No método IPP3, as recalibrações pedem só os pontos escolhidos (use *Refazer* em cada um). *Recalibrar tudo* apaga todos os pontos, inclusive os da calibração completa.
 5. Sem calibração completa, dá para usar pontos padrão (por exemplo 5, 15 e 45). O painel avisa que o erro não está validado.
 
 ### Gráfico vazão × ΔP
