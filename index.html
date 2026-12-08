@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r22
+  Rev: r24
   Changelog:
+    r24 - Gráfico com as curvas inteiras: o eixo do ΔP cobre até onde cada
+          curva chega a 50 L/min (fundo de escala do manômetro), e o eixo da
+          vazão sobe até onde as curvas terminam nesse ΔP. Nenhuma curva é
+          cortada no topo.
+    r23 - K interpolado por u = sqrt(ΔP/ρ) (proporcional à velocidade na
+          garganta), e não mais pelo ΔP: a interpolação não depende da
+          densidade de cada ponto, os pontos medidos caem exatamente sobre a
+          curva calibrada do gráfico e sem "joelho" fora do lugar.
+          Escala do gráfico com arredondamento mais fino (não sobra faixa vazia).
+          Legenda "Calibração completa (fora do IPP3)" só aparece se houver
+          esses pontos.
     r22 - Gráfico vazão x ΔP com escala automática: o eixo do ΔP vai até onde
           as curvas teórica e calibrada chegam ao topo da escala de vazão,
           cobrindo também os pontos medidos e o ponto ao vivo (limite de
@@ -778,12 +789,12 @@ function ventCalibrado(){ const st = ventStore(); return ventNominais().every(n 
 function ventPontosAtivos(){ const st = ventStore(); return ventNominais().map(n => st[n]).filter(Boolean); }
 
 /* ---- interpolação ---- */
-function interpLinearK(pts, dp){
-  const p = pts.slice().sort((a,b) => a.dp - b.dp);
-  if(dp <= p[0].dp) return p[0].k;
+function interpLinearK(pts, u){
+  const p = pts.map(q => ({ u: uDe(q.dp, q.rho), k: q.k })).sort((a,b) => a.u - b.u);
+  if(u <= p[0].u) return p[0].k;
   for(let i=0; i<p.length-1; i++){
     const a = p[i], b = p[i+1];
-    if(dp <= b.dp){ const f = (dp - a.dp) / (b.dp - a.dp); return a.k + f * (b.k - a.k); }
+    if(u <= b.u){ const f = (u - a.u) / (b.u - a.u); return a.k + f * (b.k - a.k); }
   }
   return p[p.length-1].k;
 }
@@ -819,9 +830,8 @@ function pchipCriar(xs, ys){
   };
 }
 function interpPchipK(pts){
-  const p = pts.slice().sort((a,b) => a.dp - b.dp);
-  const f = pchipCriar(p.map(q => Math.sqrt(q.dp)), p.map(q => q.k));
-  return dp => f(Math.sqrt(dp));
+  const p = pts.map(q => ({ u: uDe(q.dp, q.rho), k: q.k })).sort((a,b) => a.u - b.u);
+  return pchipCriar(p.map(q => q.u), p.map(q => q.k));
 }
 
 let ventKCache = null;   // função K(dP) do método ativo, refeita quando a calibração muda
@@ -829,17 +839,19 @@ function ventFuncK(){
   if(ventKCache) return ventKCache;
   const pts = ventPontosAtivos();
   if(!pts.length) return null;
-  ventKCache = venturi.metodo === 'ipp3' ? interpPchipK(pts) : (dp => interpLinearK(pts, dp));
+  ventKCache = venturi.metodo === 'ipp3' ? interpPchipK(pts) : (u => interpLinearK(pts, u));   // K(u)
   return ventKCache;
 }
 function ventInvalidarK(){ ventKCache = null; }
 
-function qDeK(k, dp, rho){ return k * Math.sqrt(dp * MMHG_PA / rho) * 60000; }   // L/min
+function uDe(dp, rho){ return Math.sqrt(Math.max(dp, 0) * MMHG_PA / rho); }   // sqrt(ΔP/ρ), m/s
+function qDeK(k, dp, rho){ return k * uDe(dp, rho) * 60000; }                  // L/min
 
 function ventVazao(p1, p2){
   const dp = p1 - p2;
   if(!(dp > 0)) return 0;
-  const q = qDeK(ventFuncK()(dp), dp, densidadeCO2(p1));
+  const rho = densidadeCO2(p1);
+  const q = qDeK(ventFuncK()(uDe(dp, rho)), dp, rho);
   return q < VENT_CORTE_LMIN ? 0 : q;
 }
 function ventQTeorica(dp, rho){
@@ -876,7 +888,7 @@ function ventAnalisarIPP3(n){
     for(const x of VENT_PONTOS){
       if(comb.includes(x)) continue;
       const pt = venturi.pontos[x];
-      const e = Math.abs(qDeK(fK(pt.dp), pt.dp, pt.rho) / pt.real - 1);
+      const e = Math.abs(qDeK(fK(uDe(pt.dp, pt.rho)), pt.dp, pt.rho) / pt.real - 1);
       if(e > erroMax){ erroMax = e; pior = x; }
     }
     if(!melhor || erroMax < melhor.erroMax) melhor = { pontos: comb, erroMax, pior };
@@ -1048,7 +1060,9 @@ function ventAtualizarEstado(){
   const feitos = nom.filter(n => st[n]).length;
   const nomeMetodo = venturi.metodo === 'ipp3' ? 'IPP3 ' + nom.length + ' pontos' : 'completo';
   document.getElementById('ventLegMetodo').textContent = 'Calibrada (' + nomeMetodo + ')';
-  document.getElementById('ventLegVazado').style.display = venturi.metodo === 'ipp3' ? '' : 'none';
+  const haVazados = venturi.metodo === 'ipp3' &&
+    VENT_PONTOS.some(n => venturi.pontos[n] && !venturi.ipp3.pontos.includes(n));
+  document.getElementById('ventLegVazado').style.display = haVazados ? '' : 'none';
   if(venturi.fonte !== 'venturi'){
     est.textContent = 'fonte: firmware'; est.className = 'vent-estado';
     det.classList.remove('pendente');
@@ -1073,8 +1087,8 @@ function passoRedondo(v){            // 1, 2 ou 5 x 10^n
   const e = Math.pow(10, Math.floor(Math.log10(v))), m = v / e;
   return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * e;
 }
-function arredondarCima(v){          // próximo múltiplo de um passo redondo
-  const p = passoRedondo(v / 5);
+function arredondarCima(v){          // próximo múltiplo de um passo redondo (fino)
+  const p = passoRedondo(v / 10);
   return Math.ceil(v / p - 1e-9) * p;
 }
 let ventGraf = null;   // escalas do último desenho, para o cursor
@@ -1091,19 +1105,22 @@ function ventDesenharGrafico(cursorX){
   const fK = ventCalibrado() ? ventFuncK() : null;
   // ---- escala automática ----
   const qMaxDados = Math.max(0, ...todos.map(p=>p.real), ...pts.map(p=>p.real));
-  const yMax = arredondarCima(Math.max(50, qMaxDados * 1.1));
+  const qTopo = Math.max(50, qMaxDados * 1.1);   // cada curva aparece pelo menos até esta vazão
   const dpVivo = ventAoVivoOk() ? (ventUltimoP1 - ventUltimoP2) * rhoRef / densidadeCO2(ventUltimoP1) : 0;
   const dpMaxDados = Math.max(0, ...todos.map(p => p.dp * rhoRef / p.rho), ...pts.map(p => p.dp * rhoRef / p.rho), dpVivo);
   const dpTopo = (fn) => {           // ΔP em que a curva chega ao topo da escala (bisseção)
     let a = 0, b = GRAF_DP_LIMITE;
-    if(!(fn(b) >= yMax)) return Number.isFinite(fn(b)) ? b : 0;
-    for(let i=0; i<50; i++){ const m = (a+b)/2; if(fn(m) >= yMax) b = m; else a = m; }
+    if(!(fn(b) >= qTopo)) return Number.isFinite(fn(b)) ? b : 0;
+    for(let i=0; i<50; i++){ const m = (a+b)/2; if(fn(m) >= qTopo) b = m; else a = m; }
     return b;
   };
   const fTeo = d => ventQTeorica(d, rhoRef);
-  const fCal = fK ? (d => d > 0 ? qDeK(fK(d), d, rhoRef) : 0) : null;
+  const fCal = fK ? (d => d > 0 ? qDeK(fK(uDe(d, rhoRef)), d, rhoRef) : 0) : null;
   const xAlvo = Math.max(dpMaxDados * 1.12, dpTopo(fTeo), fCal ? dpTopo(fCal) : 0, 1);
   const xMax = Math.min(arredondarCima(xAlvo), GRAF_DP_LIMITE);
+  // eixo da vazão: até onde as curvas terminam no fim do ΔP (curvas inteiras, nada cortado)
+  const qFimTeo = fTeo(xMax), qFimCal = fCal ? fCal(xMax) : 0;
+  const yMax = arredondarCima(Math.max(qTopo, Number.isFinite(qFimTeo) ? qFimTeo : 0, Number.isFinite(qFimCal) ? qFimCal : 0));
   const X = v => pl + (v / xMax) * (W - pl - pr);
   const Y = v => H - pb - (v / yMax) * (H - pt - pb);
   ventGraf = { X, Y, xMax, yMax, pl, pr, pt, pb, W, H, rhoRef, fK };
@@ -1142,7 +1159,7 @@ function ventDesenharGrafico(cursorX){
     ctx.stroke(); ctx.setLineDash([]);
   };
   curva(d => ventQTeorica(d, rhoRef), COR_TEO, true);
-  if(fK) curva(d => d > 0 ? qDeK(fK(d), d, rhoRef) : 0, COR_CAL, false);
+  if(fCal) curva(fCal, COR_CAL, false);
 
   // pontos medidos (calibração completa e, no IPP3, os pontos do IPP3)
   // cada ponto foi medido com a sua densidade; referido à densidade das curvas:
@@ -1161,7 +1178,7 @@ function ventDesenharGrafico(cursorX){
     const rhoV = densidadeCO2(ventUltimoP1);
     const dReal = ventUltimoP1 - ventUltimoP2, d = dReal * rhoRef / rhoV;
     if(d > 0 && d <= xMax){
-      const q = qDeK(fK(dReal), dReal, rhoV);
+      const q = qDeK(fK(uDe(dReal, rhoV)), dReal, rhoV);
       if(q <= yMax){
         ctx.beginPath(); ctx.arc(X(d), Y(q), 7, 0, 7); ctx.fillStyle = '#F5F5F0'; ctx.fill();
         ctx.lineWidth = 2; ctx.strokeStyle = COR_SUP; ctx.stroke();
@@ -1187,7 +1204,7 @@ function ventDesenharGrafico(cursorX){
     const d = (cx - g.pl) / (g.W - g.pl - g.pr) * g.xMax;
     ventDesenharGrafico(cx);
     const qt = ventQTeorica(d, g.rhoRef);
-    const qc = g.fK && d > 0 ? qDeK(g.fK(d), d, g.rhoRef) : NaN;
+    const qc = g.fK && d > 0 ? qDeK(g.fK(uDe(d, g.rhoRef)), d, g.rhoRef) : NaN;
     tip.textContent = '';
     const lin = t => { const div = document.createElement('div'); div.textContent = t; tip.appendChild(div); };
     lin('ΔP ' + d.toFixed(2) + ' mmHg');

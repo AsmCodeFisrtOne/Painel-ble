@@ -1,8 +1,10 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r27
+# Painel Serial — P1 / P2 / Vazão — pacote r29
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r29 | r24 | r3 | r3 | r3 |
+| r28 | r23 | r3 | r3 | r3 |
 | r27 | r22 | r3 | r3 | r3 |
 | r26 | r21 | r3 | r3 | r3 |
 | r25 | r21 | r3 | r3 | r3 |
@@ -16,6 +18,10 @@
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r29: painel r24. O gráfico mostra as curvas inteiras: o eixo da vazão sobe até onde as curvas terminam, e nenhuma é cortada.
+
+r28: painel r23. O K passa a ser interpolado por √(ΔP/ρ), então os pontos caem sobre a curva calibrada. A escala ficou mais justa. Guia de calibração r4.
 
 r27: painel r22. O gráfico vazão × ΔP ajusta a escala sozinho, para que as curvas, os pontos e o ponto ao vivo caibam na tela.
 
@@ -54,7 +60,7 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32/` — projetos completos e `.hex` prontos dos dois STM32
 - `docs/Ensaio_Pressao_Vazao_r1.xlsx` — planilha de ensaio (pressão P1/P2 e vazão contra as referências; erros, tolerâncias e resultado)
-- `docs/Guia_Calibracao_Venturi_r3.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
+- `docs/Guia_Calibracao_Venturi_r4.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
 
 ## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
 
@@ -122,7 +128,7 @@ Q = K · √(ΔP / ρ)
 **Calibração (6 pontos: 5, 10, 15, 20, 30 e 45 L/min)**
 1. Ajuste a vazão perto do ponto e espere estabilizar.
 2. Digite a vazão real que o medidor de referência mostra e clique em **Calibrar**. O painel faz a média de 3 s do ΔP e calcula o K daquele ponto.
-3. Entre os pontos, o K é interpolado pelo ΔP. Isso cobre o Cd variando com a vazão.
+3. Entre os pontos, o K é interpolado por √(ΔP/ρ), que é proporcional à velocidade na garganta e não depende da densidade de cada ponto. Isso cobre o Cd variando com a vazão.
 4. A vazão só aparece com os **6 pontos** calibrados. Antes disso o manômetro mostra **CALIBRAR** e o card fica aberto, em amarelo.
 5. Abaixo de 5 L/min o manômetro mostra 0.
 
