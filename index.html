@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r24
+  Rev: r25
   Changelog:
+    r25 - Textos do aviso de zeragem: a condição do zero é a linha sem pressão
+          (0 mmHg) e sem fluxo, garantida na partida pela válvula de escape
+          aberta e pelas válvulas de entrada e saída fechadas, e não "tomadas
+          abertas para a atmosfera".
     r24 - Gráfico com as curvas inteiras: o eixo do ΔP cobre até onde cada
           curva chega a 50 L/min (fundo de escala do manômetro), e o eixo da
           vazão sobe até onde as curvas terminam nesse ΔP. Nenhuma curva é
@@ -721,7 +725,7 @@ function zeroRender(){
   if(zp.estado === 'zerando'){
     icone.innerHTML = ICONE_ATENCAO('#E7B93C');
     titulo.textContent = 'CALIBRANDO O ZERO DOS SENSORES';
-    texto.textContent = 'A placa está medindo o zero do P1 e do P2. Mantenha as tomadas abertas para a atmosfera e não aplique pressão até este aviso fechar.';
+    texto.textContent = 'A placa está medindo o zero do P1 e do P2. A linha precisa estar sem pressão (0 mmHg) e sem fluxo: válvula de escape aberta e válvulas de entrada e saída fechadas. Não aplique pressão até este aviso fechar.';
   } else if(zp.estado === 'sucesso'){
     icone.innerHTML = ICONE_OK;
     titulo.textContent = 'ZERO CONCLUÍDO';
@@ -729,7 +733,7 @@ function zeroRender(){
   } else {
     icone.innerHTML = ICONE_ATENCAO('#C23B22');
     titulo.textContent = 'FALHA NA CALIBRAÇÃO DO ZERO';
-    texto.textContent = 'O zero foi recusado: havia pressão nas tomadas ao ligar (zero acima de 3 mmHg ou oscilando) ou o sensor não respondeu. Abra as tomadas para a atmosfera e religue a placa. Até lá, o sensor com falha fica bloqueado.';
+    texto.textContent = 'O zero foi recusado: havia pressão ou fluxo na linha durante a medição (zero acima de 3 mmHg ou oscilando) ou o sensor não respondeu. Deixe a linha sem pressão e sem fluxo (escape aberta, entrada e saída fechadas) e religue a placa. Até lá, o sensor com falha fica bloqueado.';
   }
   [['zeroP1','P1',zp.e1],['zeroP2','P2',zp.e2]].forEach(([id, nome, e]) => {
     const [txt, cls] = zeroTextoSensor(nome, e);

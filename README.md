@@ -1,8 +1,9 @@
-# Painel Serial — P1 / P2 / Vazão — pacote r29
+# Painel Serial — P1 / P2 / Vazão — pacote r30
 
 ## Revisões
 | Pacote | Painel (`index.html`) | ESP32 | G491 (U12) | G431 (U13) |
 |---|---|---|---|---|
+| r30 | r25 | r3 | r3 | r3 |
 | r29 | r24 | r3 | r3 | r3 |
 | r28 | r23 | r3 | r3 | r3 |
 | r27 | r22 | r3 | r3 | r3 |
@@ -18,6 +19,8 @@
 | r17 | r15* | r1 | r2 | r2 |
 | r16 | r15 | r1 | r2 | r2 |
 | r15 | r15 | r1 | r1 | r1 |
+
+r30: painel r25 e guia r5. A condição do zero passa a ser descrita como linha sem pressão (0 mmHg) e sem fluxo, com a válvula de escape aberta e as de entrada e saída fechadas, em vez de "tomadas abertas".
 
 r29: painel r24. O gráfico mostra as curvas inteiras: o eixo da vazão sobe até onde as curvas terminam, e nenhuma é cortada.
 
@@ -60,7 +63,7 @@ ESP32 NodeMCU (USB / UART0)  --115200-------> PC (Chrome ou Edge, Web Serial)
 - `firmware/esp32_ponte_serial/esp32_ponte_serial.ino` — ponte UART2 → USB (Arduino IDE ou PlatformIO)
 - `firmware/stm32/` — projetos completos e `.hex` prontos dos dois STM32
 - `docs/Ensaio_Pressao_Vazao_r1.xlsx` — planilha de ensaio (pressão P1/P2 e vazão contra as referências; erros, tolerâncias e resultado)
-- `docs/Guia_Calibracao_Venturi_r4.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
+- `docs/Guia_Calibracao_Venturi_r5.pdf` — guia de calibração da vazão pelo Venturi (método completo e IPP3), com folha de registro
 
 ## Arquitetura (placa Insuflador rev0, só os 2 SP160 montados)
 
@@ -87,7 +90,7 @@ Códigos no lugar de P1 ou P2:
 |---|---|---|
 | `0x7FFF` | sem leitura (sensor sem resposta ou link do G431 parado) | SEM LEITURA |
 | `0x7FFE` | medindo o zero (partida da placa) | ZERANDO + cartão "Calibrando o zero" |
-| `0x7FFD` | zero recusado (pressão nas tomadas ou sensor falhou) | FALHA NO ZERO + cartão vermelho |
+| `0x7FFD` | zero recusado (pressão ou fluxo na linha, ou sensor falhou) | FALHA NO ZERO + cartão vermelho |
 
 Os valores normais ficam limitados a ±3200,0 mmHg para não colidirem com os códigos.
 
@@ -232,7 +235,7 @@ Estado dos atuadores (só teste de sensores):
 - G491: o WDI (PC1) do MAX6369 é alternado desde antes do clock. Pelo SET2=1, SET1=0, SET0=0, o timeout mínimo é 100 ms.
 
 SP160:
-- Na partida, cada MCU espera 50 ms, escreve Mode = 0x89 (80 inH2O, filtro 50 Hz) e Rate = 0x00 (automático, 100 Hz), espera 70 ms e mede o zero durante 1 s. Nesse tempo envia `0x7FFE` (zerando), e o painel mostra o cartão "Calibrando o zero". **O tubo precisa estar aberto para a atmosfera ao ligar.**
+- Na partida, cada MCU espera 50 ms, escreve Mode = 0x89 (80 inH2O, filtro 50 Hz) e Rate = 0x00 (automático, 100 Hz), espera 70 ms e mede o zero durante 1 s. Nesse tempo envia `0x7FFE` (zerando), e o painel mostra o cartão "Calibrando o zero". **A linha precisa estar sem pressão (0 mmHg) e sem fluxo ao ligar.** No equipamento, isso é garantido na partida pela válvula de escape aberta e pelas válvulas de entrada e saída fechadas.
 - O zero só é aceito com mais da metade das leituras, valor até 3 mmHg e desvio até 0,5 mmHg. Se for recusado, o sensor passa a enviar `0x7FFD` (falha no zero) até a placa ser religada, e nunca mostra pressão com zero errado.
 - **A escrita I2C (2 bytes: Mode, Rate) não está descrita no datasheet que consultei.** Segue a mesma ordem do SPI. Se a escrita for recusada (NACK), o firmware usa a faixa padrão de 160 inH2O. Mesmo com ACK, confira na bancada com uma pressão conhecida: se a leitura sair com a metade do valor esperado, a faixa não mudou. Nesse caso, use `#define SP160_CONFIGURAR 0` no `main.c` e recompile.
 
