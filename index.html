@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r33
+  Rev: r34
   Changelog:
+    r34 - Corrige o r32: o vigia de "sem quadros por 3 s" reabria a porta e,
+          para esperar, mexia no horário do último quadro. Isso fazia o painel
+          achar que tinha dado novo e voltar a "Ao vivo" por 1 s, mostrando a
+          última pressão recebida (pressão fantasma com a placa desligada).
+          Agora o vigia usa um relógio próprio e o "Ao vivo" só aparece com
+          quadro de verdade.
     r33 - Filtro contra quadros "fantasma" (ruído na serial com o insuflador
           desligado, que às vezes passava no XOR e aparecia como Ao vivo com
           pressão inexistente). Um quadro só é aceito se:
@@ -732,9 +738,11 @@ setInterval(()=>{
   setStatus(fresco ? 'live' : 'nodata');
   if(!fresco){ avaliarAlarme(0, 0); pressostatos(false, false); }   // sem dado real não mantém alarme nem aviso
   // r32: vigia - já recebeu dados e parou por 3 s: reabre a porta
-  if(anyDataReceived && leitor && !precisaReabrir && (performance.now() - ultimoQuadroMs) > 3000){
+  const agoraVigia = performance.now();
+  if(anyDataReceived && leitor && !precisaReabrir &&
+     (agoraVigia - ultimoQuadroMs) > 3000 && (agoraVigia - ultimaReabertura) > 3000){
     precisaReabrir = true;
-    ultimoQuadroMs = performance.now();          // espera mais 3 s antes de tentar de novo
+    ultimaReabertura = agoraVigia;               // r34: relógio próprio, não mexe no último quadro
     leitor.cancel().catch(()=>{});
   }
 }, 1000);
@@ -1590,7 +1598,7 @@ async function abrirPorta(){
   await porta.open({ baudRate: BAUD, bufferSize: 65536 });
   try{ await porta.setSignals({ dataTerminalReady:false, requestToSend:false }); }catch(e){}
 }
-let reconexoes = 0, precisaReabrir = false;
+let reconexoes = 0, precisaReabrir = false, ultimaReabertura = 0;
 
 /* r32: leitura que se recupera sozinha. Erro de leitura (buffer estourado,
    quadro quebrado, travamento) -> fecha e reabre a mesma porta e continua.
