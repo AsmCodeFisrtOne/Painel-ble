@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r26
+  Rev: r27
   Changelog:
+    r27 - Corrige o r26: 0,1 mmHg também mostra 0. Regra: P1/P2 <= 0,1 mmHg
+          (inclusive negativo) aparecem como 0,0; a partir de 0,2 mostram o
+          valor. Só a exibição; ΔP, calibração e alarme usam o valor real.
     r26 - Manômetros P1 e P2 nunca mostram pressão negativa: valores abaixo
           de 0,1 mmHg (inclusive negativos) aparecem como 0,0. Só a exibição
           muda; o ΔP do Venturi, a calibração e o alarme usam o valor real.
@@ -653,9 +656,9 @@ function estadoPressao(raw){
 function decodPressao(raw){ return estadoPressao(raw) === 'ok' ? raw/10 : NaN; }
 const ROTULO_ESTADO = { sem:'SEM LEITURA', zerando:'ZERANDO', falha:'FALHA NO ZERO' };
 
-/* r26: exibição dos manômetros - abaixo de 0,1 mmHg (e negativo) mostra 0 */
+/* r27: exibição dos manômetros - até 0,1 mmHg (e negativo) mostra 0 */
 const LIMITE_ZERO_MMHG = 0.1;
-function pressaoParaMostrar(v){ return (Number.isFinite(v) && v < LIMITE_ZERO_MMHG) ? 0 : v; }
+function pressaoParaMostrar(v){ return (Number.isFinite(v) && v <= LIMITE_ZERO_MMHG + 1e-6) ? 0 : v; }
 
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   anyDataReceived = true;
