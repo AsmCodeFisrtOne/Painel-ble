@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r30
+  Rev: r31
   Changelog:
+    r31 - O popup de sobrepressão fica na tela no mínimo 3 s depois de abrir,
+          mesmo que a pressão volte ao normal antes (mostra os últimos
+          valores acima do limite). O bip acompanha o popup.
     r30 - Sobrepressão também em popup, bem maior (quase a tela toda): cartão
           vermelho piscando com o símbolo de atenção grande, "SOBREPRESSÃO",
           o limite, o(s) valor(es) acima e o botão Silenciar. A faixa
@@ -1449,9 +1452,24 @@ function avaliarAlarme(p1, p2){
   }
   if(ativo === alarmeAtivo) return;
   alarmeAtivo = ativo;
-  alarmBar.classList.toggle('active', ativo);
-  if(ativo){ iniciarBip(); }
-  else { pararBip(); silenciado = false; atualizarMute(); }
+  if(ativo){
+    clearTimeout(alarmeFechaTimer); alarmeFechaTimer = null;
+    if(!alarmBar.classList.contains('active')){ alarmeAbertoEm = performance.now(); iniciarBip(); }
+    alarmBar.classList.add('active');
+  } else {
+    // r31: popup fica no mínimo ALARME_MIN_MS na tela
+    const resta = ALARME_MIN_MS - (performance.now() - alarmeAbertoEm);
+    if(resta > 0){ clearTimeout(alarmeFechaTimer); alarmeFechaTimer = setTimeout(fecharAlarme, resta); }
+    else fecharAlarme();
+  }
+}
+const ALARME_MIN_MS = 3000;
+let alarmeAbertoEm = 0, alarmeFechaTimer = null;
+function fecharAlarme(){
+  alarmeFechaTimer = null;
+  if(alarmeAtivo) return;              // voltou a passar do limite: continua aberto
+  alarmBar.classList.remove('active');
+  pararBip(); silenciado = false; atualizarMute();
 }
 
 function bip(){
