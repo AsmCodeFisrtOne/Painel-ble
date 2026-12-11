@@ -1,8 +1,23 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r28
+  Rev: r30
   Changelog:
+    r30 - Sobrepressão também em popup, bem maior (quase a tela toda): cartão
+          vermelho piscando com o símbolo de atenção grande, "SOBREPRESSÃO",
+          o limite, o(s) valor(es) acima e o botão Silenciar. A faixa
+          vermelha do topo (e o espaço reservado para ela) foi removida.
+          Fica acima de todos os outros avisos.
+    r29 - Aviso de pressostato acionado em POPUP central, como o cartão de
+          zeragem, com o símbolo de atenção (triângulo com "!"):
+            entrada -> cartão de borda, ícone e título AMARELOS, seta entrando;
+            saída   -> cartão de borda, ícone e título AZUIS, seta saindo.
+          Com os dois acionados aparecem os dois cartões lado a lado. O popup
+          abre sozinho com o pressostato acionado e fecha ao liberar, sem
+          dados por 1 s ou ao desconectar. Fica abaixo do cartão de zeragem.
+          Protocolo: os bits 15 e 14 do campo vazão passam a levar os
+          pressostatos (15 = entrada, 14 = saída); a vazão usa os bits 0..13
+          (até 1638,3 L/min). Requer o firmware G491 r23.
     r28 - A faixa de sobrepressão não empurra mais os manômetros: o espaço dela
           fica sempre reservado no layout (invisível sem alarme), então os
           manômetros não se deslocam quando o alarme liga ou desliga.
@@ -145,21 +160,28 @@
   .connect-btn.disconnect{ background:transparent; color:var(--red); border:1px solid var(--red); }
   .connect-btn:active{ transform:scale(0.97); }
 
-  /* faixa de alarme de sobrepressão */
+  /* popup de sobrepressão (r30): quase a tela toda, acima de tudo */
   .alarm-bar{
-    display:flex; visibility:hidden;          /* r28: espaço sempre reservado */
-    align-items:center; justify-content:center; gap:16px;
-    min-height:52px; box-sizing:border-box;
-    padding:12px 18px; background:var(--red); color:#fff;
-    font-weight:800; font-size:18px; letter-spacing:0.5px;
+    position:fixed; inset:0; z-index:70; display:none; align-items:center; justify-content:center;
+    background:rgba(20,3,2,0.55); padding:3vh 3vw;
   }
-  .alarm-bar.active{ visibility:visible; animation:alarmBlink .5s steps(1) infinite; }
-  .alarm-bar svg{ width:28px; height:28px; flex:none; }
-  .alarm-bar button{
-    background:#fff; color:var(--red); border:none; border-radius:8px;
-    font-weight:800; font-size:13px; padding:7px 14px; cursor:pointer;
+  .alarm-bar.active{ display:flex; }
+  .alarm-cartao{
+    width:94vw; height:88vh; box-sizing:border-box; border-radius:24px;
+    border:6px solid #fff; color:#fff; text-align:center;
+    display:flex; flex-direction:column; align-items:center; justify-content:center; gap:2.2vh;
+    box-shadow:0 24px 80px rgba(0,0,0,0.6);
+    animation:alarmBlink .5s steps(1) infinite;
   }
-  .alarm-bar button.muted{ opacity:.6; }
+  .alarm-cartao svg{ width:min(28vh, 30vw); height:min(28vh, 30vw); }
+  .alarm-titulo{ font-size:clamp(40px, 9vh, 110px); font-weight:900; letter-spacing:2px; line-height:1; }
+  .alarm-limite{ font-size:clamp(20px, 3.6vh, 40px); font-weight:700; opacity:.95; }
+  .alarm-cartao #alarmText{ font-size:clamp(28px, 6.5vh, 84px); font-weight:900; letter-spacing:1px; white-space:pre; }
+  .alarm-cartao button{
+    background:#fff; color:var(--red); border:none; border-radius:12px;
+    font-weight:900; font-size:clamp(18px, 3vh, 30px); padding:1.4vh 3vw; cursor:pointer;
+  }
+  .alarm-cartao button.muted{ opacity:.6; }
   @keyframes alarmBlink{ 0%{ background:var(--red); } 50%{ background:#5A1208; } }
 
   .gauges{
@@ -201,6 +223,27 @@
   }
   .zero-cartao.sucesso .zero-barra > div{ width:100%; animation:none; background:var(--green); }
   .zero-cartao.falha .zero-barra{ display:none; }
+  /* popup de pressostato (r29): mesmo estilo do cartão de zeragem */
+  .press-fundo{
+    position:fixed; inset:0; z-index:45; display:none; align-items:center; justify-content:center;
+    flex-wrap:wrap; gap:22px; background:rgba(4,14,18,0.45); padding:20px;
+  }
+  .press-fundo.visivel{ display:flex; }
+  .press-cartao{
+    display:none; width:min(440px, 100%); background:#0A1B22; color:#F5F5F0; border-radius:16px;
+    border:3px solid; padding:24px 26px 22px; text-align:center;
+    box-shadow:0 18px 50px rgba(0,0,0,0.55);
+  }
+  .press-cartao.ativo{ display:block; }
+  .press-cartao.entrada{ border-color:#E7B93C; }
+  .press-cartao.saida  { border-color:#5BC0EB; }
+  .press-cartao .icones{ display:flex; align-items:center; justify-content:center; gap:14px; margin-bottom:12px; }
+  .press-cartao svg.icone{ width:84px; height:84px; }
+  .press-cartao svg.seta{ width:46px; height:46px; }
+  .press-cartao .titulo{ font-size:22px; font-weight:800; letter-spacing:.5px; margin-bottom:8px; }
+  .press-cartao.entrada .titulo{ color:#E7B93C; }
+  .press-cartao.saida   .titulo{ color:#5BC0EB; }
+  .press-cartao .texto{ font-size:14px; line-height:1.55; color:#DCE8EC; }
   @keyframes zeroCorre{ 0%{ transform:translateX(-100%); } 100%{ transform:translateX(250%); } }
   .zero-ocultar{
     display:none; margin-top:6px; background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.4);
@@ -296,14 +339,33 @@
     </div>
   </div>
 
-  <div class="alarm-bar" id="alarmBar">
-    <svg viewBox="0 0 24 24" aria-hidden="true">
-      <path d="M12 2.5 L23 21.5 H1 Z" fill="#fff"/>
-      <rect x="10.8" y="8.5" width="2.4" height="7" rx="1" fill="#C23B22"/>
-      <circle cx="12" cy="18.2" r="1.4" fill="#C23B22"/>
-    </svg>
-    <span id="alarmText">SOBREPRESSÃO</span>
-    <button id="muteBtn">Silenciar</button>
+  <div class="alarm-bar" id="alarmBar" role="alertdialog" aria-live="assertive" aria-labelledby="alarmTitulo">
+    <div class="alarm-cartao">
+      <svg viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L61 57 H3 Z" fill="#fff" stroke="#0A1B22" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="22" width="6" height="20" rx="2.5" fill="#C23B22"/><circle cx="32" cy="49" r="3.6" fill="#C23B22"/></svg>
+      <div class="alarm-titulo" id="alarmTitulo">SOBREPRESSÃO</div>
+      <div class="alarm-limite" id="alarmLimite">acima de 100 mmHg</div>
+      <div id="alarmText">P1 0.0 mmHg</div>
+      <button id="muteBtn">Silenciar</button>
+    </div>
+  </div>
+
+  <div class="press-fundo" id="pressFundo" role="alertdialog" aria-live="assertive">
+    <div class="press-cartao entrada" id="pressCartaoEnt">
+      <div class="icones">
+        <svg class="icone" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L61 57 H3 Z" fill="#E7B93C" stroke="#0A1B22" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="22" width="6" height="20" rx="2.5" fill="#0A1B22"/><circle cx="32" cy="49" r="3.6" fill="#0A1B22"/></svg>
+        <svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12 H15 M10 6 L16 12 L10 18" fill="none" stroke="#E7B93C" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><path d="M20 4 V20" stroke="#E7B93C" stroke-width="2.6" stroke-linecap="round"/></svg>
+      </div>
+      <div class="titulo">PRESSOSTATO DE ENTRADA ACIONADO</div>
+      <div class="texto">O pressostato da linha de entrada (J2) está acionado.<br>O aviso fecha sozinho quando ele for liberado.</div>
+    </div>
+    <div class="press-cartao saida" id="pressCartaoSai">
+      <div class="icones">
+        <svg class="icone" viewBox="0 0 64 64" aria-hidden="true"><path d="M32 5 L61 57 H3 Z" fill="#5BC0EB" stroke="#0A1B22" stroke-width="2" stroke-linejoin="round"/><rect x="29" y="22" width="6" height="20" rx="2.5" fill="#0A1B22"/><circle cx="32" cy="49" r="3.6" fill="#0A1B22"/></svg>
+        <svg class="seta" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4 V20" stroke="#5BC0EB" stroke-width="2.6" stroke-linecap="round"/><path d="M8 12 H21 M15 6 L21 12 L15 18" fill="none" stroke="#5BC0EB" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </div>
+      <div class="titulo">PRESSOSTATO DE SAÍDA ACIONADO</div>
+      <div class="texto">O pressostato da linha de saída (J1) está acionado.<br>O aviso fecha sozinho quando ele for liberado.</div>
+    </div>
   </div>
 
   <div class="zero-fundo" id="zeroFundo" role="alertdialog" aria-live="assertive" aria-labelledby="zeroTitulo">
@@ -415,7 +477,8 @@
      [0]    0xA5            byte de sincronismo
      [1..2] P1     int16  little-endian, em 0,1 mmHg   (ex.: 253 = 25,3 mmHg)
      [3..4] P2     int16  little-endian, em 0,1 mmHg
-     [5..6] Vazão  uint16 little-endian, em 0,1 L/min
+     [5..6] Vazão  uint16 little-endian: bits 0..13 = vazão em 0,1 L/min,
+                   bit 15 = pressostato de ENTRADA acionado, bit 14 = de SAÍDA (r29)
      [7]    checksum = XOR dos bytes 1 a 6
    P1/P2 = 0x7FFF (32767) = sem leitura
    P1/P2 = 0x7FFE (32766) = medindo o zero (zeragem na partida)
@@ -633,8 +696,18 @@ setInterval(()=>{
   if(!conectado) return;
   const fresco = (performance.now() - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
   setStatus(fresco ? 'live' : 'nodata');
-  if(!fresco) avaliarAlarme(0, 0);   // sem dado real não mantém alarme
+  if(!fresco){ avaliarAlarme(0, 0); pressostatos(false, false); }   // sem dado real não mantém alarme nem aviso
 }, 1000);
+
+/* ============ Avisos de pressostato (r29) ============ */
+const pressFundo = document.getElementById('pressFundo');
+const pressCartaoEnt = document.getElementById('pressCartaoEnt');
+const pressCartaoSai = document.getElementById('pressCartaoSai');
+function pressostatos(ent, sai){
+  pressCartaoEnt.classList.toggle('ativo', ent);
+  pressCartaoSai.classList.toggle('ativo', sai);
+  pressFundo.classList.toggle('visivel', ent || sai);
+}
 
 /* ============ Parser do protocolo ============ */
 const rxBuf = [];
@@ -648,7 +721,9 @@ function processarBytes(bytes){
     const q = rxBuf.splice(0, FRAME_LEN);
     const dv = new DataView(new Uint8Array(q).buffer);
     const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
-    onQuadro(decodPressao(r1), decodPressao(r2), dv.getUint16(5,true)/10, estadoPressao(r1), estadoPressao(r2));
+    const rv = dv.getUint16(5,true);
+    pressostatos(!!(rv & 0x8000), !!(rv & 0x4000));
+    onQuadro(decodPressao(r1), decodPressao(r2), (rv & 0x3FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
   if(rxBuf.length > 256) rxBuf.splice(0, rxBuf.length - FRAME_LEN);
 }
@@ -1369,7 +1444,8 @@ function avaliarAlarme(p1, p2){
     const partes = [];
     if(acimaP1) partes.push(`P1 ${p1.toFixed(1)}`);
     if(acimaP2) partes.push(`P2 ${p2.toFixed(1)}`);
-    alarmText.textContent = `SOBREPRESSÃO > ${LIMITE_ALARME_MMHG} mmHg — ${partes.join(' · ')} mmHg`;
+    alarmText.textContent = partes.map(t => t + ' mmHg').join('   ·   ');
+    document.getElementById('alarmLimite').textContent = `acima de ${LIMITE_ALARME_MMHG} mmHg`;
   }
   if(ativo === alarmeAtivo) return;
   alarmeAtivo = ativo;
@@ -1465,6 +1541,7 @@ function aoDesconectar(){
   conectado = false;
   gauges.forEach(g=>{ if(g.mode !== 'startup') g.mode = 'idle'; });
   avaliarAlarme(0, 0);
+  pressostatos(false, false);
   setStatus('off');
   connectBtn.textContent = 'Conectar';
   connectBtn.classList.remove('disconnect');
