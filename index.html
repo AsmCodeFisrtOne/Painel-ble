@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r25
+  Rev: r26
   Changelog:
+    r26 - Manômetros P1 e P2 nunca mostram pressão negativa: valores abaixo
+          de 0,1 mmHg (inclusive negativos) aparecem como 0,0. Só a exibição
+          muda; o ΔP do Venturi, a calibração e o alarme usam o valor real.
     r25 - Textos do aviso de zeragem: a condição do zero é a linha sem pressão
           (0 mmHg) e sem fluxo, garantida na partida pela válvula de escape
           aberta e pelas válvulas de entrada e saída fechadas, e não "tomadas
@@ -650,14 +653,18 @@ function estadoPressao(raw){
 function decodPressao(raw){ return estadoPressao(raw) === 'ok' ? raw/10 : NaN; }
 const ROTULO_ESTADO = { sem:'SEM LEITURA', zerando:'ZERANDO', falha:'FALHA NO ZERO' };
 
+/* r26: exibição dos manômetros - abaixo de 0,1 mmHg (e negativo) mostra 0 */
+const LIMITE_ZERO_MMHG = 0.1;
+function pressaoParaMostrar(v){ return (Number.isFinite(v) && v < LIMITE_ZERO_MMHG) ? 0 : v; }
+
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   anyDataReceived = true;
   ultimoQuadroMs = performance.now();
   quadrosNoSegundo++;
   gaugeP1.rotuloNaN = ROTULO_ESTADO[e1];
   gaugeP2.rotuloNaN = ROTULO_ESTADO[e2];
-  gaugeP1.target = p1;
-  gaugeP2.target = p2;
+  gaugeP1.target = pressaoParaMostrar(p1);
+  gaugeP2.target = pressaoParaMostrar(p2);
   gaugeVazao.target = vazaoParaMostrar(p1, p2, vazao);
   if(venturi.fonte === 'venturi' && ventCalibrado()){
     if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
