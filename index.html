@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r34
+  Rev: r35
   Changelog:
+    r35 - Cartão de AUTOTESTE DA FAIXA DO SP160 (firmware G491 r27 com
+          insuflador_g491_teste_faixa.hex): mostra a pressão ao vivo, a razão
+          das contagens 80/160 inH2O e o resultado (confirmado / não aplicado
+          / segure a pressão / razão fora / falha de I2C).
+          Protocolo: bit 13 do campo vazão = quadro de autoteste (P1 = pressão,
+          P2 = razão x 1000, bits 0..2 = código). A vazão normal passa a usar
+          os bits 0..12 (até 819,1 L/min).
     r34 - Corrige o r32: o vigia de "sem quadros por 3 s" reabria a porta e,
           para esperar, mexia no horário do último quadro. Isso fazia o painel
           achar que tinha dado novo e voltar a "Ao vivo" por 1 s, mostrando a
@@ -256,6 +263,27 @@
   }
   .zero-cartao.sucesso .zero-barra > div{ width:100%; animation:none; background:var(--green); }
   .zero-cartao.falha .zero-barra{ display:none; }
+  /* cartão de autoteste da faixa do SP160 (r35) */
+  .at-fundo{
+    position:fixed; inset:0; z-index:55; display:none; align-items:center; justify-content:center;
+    background:rgba(4,14,18,0.6); padding:20px;
+  }
+  .at-fundo.visivel{ display:flex; }
+  .at-cartao{
+    width:min(680px, 100%); background:#0A1B22; color:#F5F5F0; border-radius:18px;
+    border:4px solid #5BC0EB; padding:26px 30px; text-align:center; box-shadow:0 18px 50px rgba(0,0,0,0.55);
+  }
+  .at-titulo{ font-size:20px; font-weight:800; letter-spacing:.5px; color:#5BC0EB; margin-bottom:14px; }
+  .at-pressao{ font-size:72px; font-weight:900; line-height:1; }
+  .at-pressao small{ font-size:24px; font-weight:700; opacity:.8; }
+  .at-razao{ font-size:22px; margin:12px 0 16px; color:#DCE8EC; }
+  .at-razao b{ font-size:30px; color:#F5F5F0; }
+  .at-estado{ font-size:22px; font-weight:800; padding:14px; border-radius:12px; }
+  .at-estado.ok   { background:#3C8A46; }
+  .at-estado.erro { background:#C23B22; }
+  .at-estado.aviso{ background:#E7B93C; color:#0A1B22; }
+  .at-dica{ font-size:13px; color:#B8C9CF; margin-top:12px; line-height:1.5; }
+
   /* popup de pressostato (r29): mesmo estilo do cartão de zeragem */
   .press-fundo{
     position:fixed; inset:0; z-index:45; display:none; align-items:center; justify-content:center;
@@ -388,6 +416,17 @@
     </div>
   </div>
 
+  <div class="at-fundo" id="atFundo" role="dialog" aria-live="polite">
+    <div class="at-cartao">
+      <div class="at-titulo">AUTOTESTE DA FAIXA DO SP160 (P1)</div>
+      <div class="at-pressao"><span id="atPressao">--.-</span> <small>mmHg</small></div>
+      <div class="at-razao">Razão das contagens 80 / 160 inH2O: <b id="atRazao">--</b> <span style="opacity:.75">(esperado 2,00)</span></div>
+      <div class="at-estado aviso" id="atEstado">Aguardando...</div>
+      <div class="at-dica">Aplique com a seringa entre 10 e 60 mmHg e segure o mais parado possível.<br>
+        O resultado se atualiza a cada ~0,5 s. Depois do teste, grave de volta o firmware normal.</div>
+    </div>
+  </div>
+
   <div class="press-fundo" id="pressFundo" role="alertdialog" aria-live="assertive">
     <div class="press-cartao entrada" id="pressCartaoEnt">
       <div class="icones">
@@ -517,8 +556,10 @@
      [0]    0xA5            byte de sincronismo
      [1..2] P1     int16  little-endian, em 0,1 mmHg   (ex.: 253 = 25,3 mmHg)
      [3..4] P2     int16  little-endian, em 0,1 mmHg
-     [5..6] Vazão  uint16 little-endian: bits 0..13 = vazão em 0,1 L/min,
-                   bit 15 = pressostato de ENTRADA acionado, bit 14 = de SAÍDA (r29)
+     [5..6] Vazão  uint16 little-endian: bits 0..12 = vazão em 0,1 L/min,
+                   bit 15 = pressostato de ENTRADA acionado, bit 14 = de SAÍDA (r29),
+                   bit 13 = quadro de autoteste da faixa do SP160 (r35):
+                            P1 = pressão (0,1 mmHg), P2 = razão x 1000, bits 0..2 = código
      [7]    checksum = XOR dos bytes 1 a 6
    P1/P2 = 0x7FFF (32767) = sem leitura
    P1/P2 = 0x7FFE (32766) = medindo o zero (zeragem na partida)
@@ -747,6 +788,32 @@ setInterval(()=>{
   }
 }, 1000);
 
+/* ============ Autoteste da faixa do SP160 (r35) ============ */
+const atFundo = document.getElementById('atFundo');
+let atUltimoMs = 0;
+const AT_TEXTO = {
+  1: ['ok',    'CONFIRMADO: o sensor aplica a configuração (escala certa)'],
+  2: ['erro',  'NÃO APLICADO: o sensor ignora a escrita do Mode'],
+  3: ['aviso', 'Aplique e segure entre 10 e 60 mmHg'],
+  4: ['aviso', 'Razão fora do esperado: segure a pressão mais parada'],
+  5: ['erro',  'Falha de I2C com o sensor'],
+  0: ['aviso', 'Aguardando...']
+};
+function autoteste(rp, rr, cod){
+  anyDataReceived = true;
+  ultimoQuadroMs = performance.now();
+  quadrosNoSegundo++;
+  atUltimoMs = ultimoQuadroMs;
+  atFundo.classList.add('visivel');
+  document.getElementById('atPressao').textContent = (rp/10).toFixed(1);
+  document.getElementById('atRazao').textContent = rr ? (rr/1000).toFixed(2) : '--';
+  const [cls, txt] = AT_TEXTO[cod] || AT_TEXTO[0];
+  const e = document.getElementById('atEstado');
+  e.className = 'at-estado ' + cls; e.textContent = txt;
+  gauges.forEach(g=>{ g.target = NaN; g.rotuloNaN = 'AUTOTESTE'; });
+}
+setInterval(()=>{ if(atFundo.classList.contains('visivel') && performance.now() - atUltimoMs > 1500) atFundo.classList.remove('visivel'); }, 500);
+
 /* ============ Avisos de pressostato (r29) ============ */
 const pressFundo = document.getElementById('pressFundo');
 const pressCartaoEnt = document.getElementById('pressCartaoEnt');
@@ -777,7 +844,8 @@ let quadrosSeguidos = 0, quadrosDescartados = 0, tUltimoBom = 0;
 const INTERVALO_MAX_MS = 100;
 function plausivel(r1, r2, rv){
   const ok = r => (r >= -32000 && r <= 32000) || (r >= 0x7FFD && r <= 0x7FFF);
-  return ok(r1) && ok(r2) && (rv & 0x3FFF) <= 1000;
+  if(rv & 0x2000) return ok(r1) && (rv & 0x1FF8) === 0 && (rv & 7) <= 5;   // r35: autoteste
+  return ok(r1) && ok(r2) && (rv & 0x1FFF) <= 1000;
 }
 function processarBytes(bytes){
   for(const b of bytes) rxBuf.push(b);
@@ -795,8 +863,9 @@ function processarBytes(bytes){
     if(agora - tUltimoBom > INTERVALO_MAX_MS) quadrosSeguidos = 0;   // quadro isolado: recomeça a contagem
     tUltimoBom = agora;
     if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN){ quadrosSeguidos++; if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN) continue; }
+    if(rv & 0x2000){ autoteste(r1, r2, rv & 7); continue; }   // r35
     pressostatos(!!(rv & 0x8000), !!(rv & 0x4000));
-    onQuadro(decodPressao(r1), decodPressao(r2), (rv & 0x3FFF)/10, estadoPressao(r1), estadoPressao(r2));
+    onQuadro(decodPressao(r1), decodPressao(r2), (rv & 0x1FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
 }
 
