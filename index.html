@@ -1,8 +1,13 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r39
+  Rev: r40
   Changelog:
+    r40 - Aceita o quadro 0xA6 (G491 r28): P1/P2 em 0,01 mmHg. O 0xA5 (0,1 mmHg)
+          continua aceito (autoteste, simulado, firmware antigo). A escala vem
+          do quadro, então qualquer combinação de versões mostra o valor certo.
+          Manômetros: valor arredondado a 0,1 antes do corte do zero, para a
+          tela ficar igual a antes; filtros, gráfico, ΔP/vazão e CSV usam 0,01.
     r39 - N da mediana até 99 (ímpar; antes 15). Atraso máximo ~980 ms a 50 Hz.
     r38 - Novo layout: manômetros na vertical à esquerda (tamanho pela altura
           da tela: os três cabem numa tela Full HD; ficam fixos ao rolar a
@@ -711,9 +716,11 @@
 <script>
 /* ============ PROTOCOLO (igual nos dois trechos: insuflador->ESP32 e ESP32->PC) ============
    Quadro de 8 bytes:
-     [0]    0xA5            byte de sincronismo
-     [1..2] P1     int16  little-endian, em 0,1 mmHg   (ex.: 253 = 25,3 mmHg)
-     [3..4] P2     int16  little-endian, em 0,1 mmHg
+     [0]    0xA5 ou 0xA6    byte de sincronismo; diz a escala de P1/P2 (r40):
+                            0xA5 = 0,1 mmHg (ex.: 253 = 25,3 mmHg)
+                            0xA6 = 0,01 mmHg (ex.: 2534 = 25,34 mmHg; G491 r28)
+     [1..2] P1     int16  little-endian
+     [3..4] P2     int16  little-endian
      [5..6] Vazão  uint16 little-endian: bits 0..12 = vazão em 0,1 L/min,
                    bit 15 = pressostato de ENTRADA acionado, bit 14 = de SAÍDA (r29),
                    bit 13 = quadro de autoteste da faixa do SP160 (r35):
@@ -722,10 +729,10 @@
    P1/P2 = 0x7FFF (32767) = sem leitura
    P1/P2 = 0x7FFE (32766) = medindo o zero (zeragem na partida)
    P1/P2 = 0x7FFD (32765) = falha no zero (bloqueado até religar a placa)
-   O leitor procura 0xA5, confere o checksum e, se falhar, descarta 1 byte e
+   O leitor procura 0xA5/0xA6, confere o checksum e, se falhar, descarta 1 byte e
    procura de novo (isso também ignora as mensagens de boot do ESP32). */
 const BAUD = 115200;
-const SYNC = 0xA5, FRAME_LEN = 8;
+const SYNC = 0xA5, SYNC_X100 = 0xA6, FRAME_LEN = 8;   // r40: 0xA6 = P em 0,01 mmHg
 const LIMITE_ALARME_MMHG  = 100;   // dispara acima disto (P1 ou P2)
 const LIMITE_REARME_MMHG  = 99;    // histerese para desligar
 const TIMEOUT_DADOS_MS    = 1000;  // sem quadro válido por 1 s -> "Sem dados"
@@ -1338,14 +1345,15 @@ function plausivel(r1, r2, rv){
 function processarBytes(bytes){
   for(const b of bytes) rxBuf.push(b);
   while(rxBuf.length >= FRAME_LEN){
-    if(rxBuf[0] !== SYNC){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
+    if(rxBuf[0] !== SYNC && rxBuf[0] !== SYNC_X100){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
     let cs = 0;
     for(let i=1;i<=6;i++) cs ^= rxBuf[i];
     if(cs !== rxBuf[7]){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }   // checksum errado: ressincroniza
     const dv = new DataView(new Uint8Array(rxBuf.slice(0, FRAME_LEN)).buffer);
     const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
     const rv = dv.getUint16(5,true);
-    if(!plausivel(r1, r2, rv)){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
+    const escala = rxBuf[0] === SYNC_X100 ? 100 : 10;   // r40
+    if(!plausivel(r1, r2, rv) || (escala === 100 && (rv & 0x2000))){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
     rxBuf.splice(0, FRAME_LEN);
     const agora = performance.now();
     if(agora - tUltimoBom > INTERVALO_MAX_MS) quadrosSeguidos = 0;   // quadro isolado: recomeça a contagem
@@ -1353,7 +1361,7 @@ function processarBytes(bytes){
     if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN){ quadrosSeguidos++; if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN) continue; }
     if(rv & 0x2000){ autoteste(r1, r2, rv & 7); continue; }   // r35
     pressostatos(!!(rv & 0x8000), !!(rv & 0x4000));
-    onQuadro(decodPressao(r1), decodPressao(r2), (rv & 0x1FFF)/10, estadoPressao(r1), estadoPressao(r2));
+    onQuadro(decodPressao(r1, escala), decodPressao(r2, escala), (rv & 0x1FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
 }
 
@@ -1362,12 +1370,16 @@ const COD_SEM_LEITURA = 0x7FFF, COD_ZERANDO = 0x7FFE, COD_FALHA_ZERO = 0x7FFD;
 function estadoPressao(raw){
   return raw === COD_SEM_LEITURA ? 'sem' : raw === COD_ZERANDO ? 'zerando' : raw === COD_FALHA_ZERO ? 'falha' : 'ok';
 }
-function decodPressao(raw){ return estadoPressao(raw) === 'ok' ? raw/10 : NaN; }
+function decodPressao(raw, escala = 10){ return estadoPressao(raw) === 'ok' ? raw/escala : NaN; }
 const ROTULO_ESTADO = { sem:'SEM LEITURA', zerando:'ZERANDO', falha:'FALHA NO ZERO' };
 
 /* r27: exibição dos manômetros - até 0,1 mmHg (e negativo) mostra 0 */
 const LIMITE_ZERO_MMHG = 0.1;
-function pressaoParaMostrar(v){ return (Number.isFinite(v) && v <= LIMITE_ZERO_MMHG + 1e-6) ? 0 : v; }
+function pressaoParaMostrar(v){
+  if(!Number.isFinite(v)) return v;
+  const d = Math.round(v * 10) / 10;            // r40: tela em 0,1 mmHg, como antes
+  return d <= LIMITE_ZERO_MMHG + 1e-6 ? 0 : d;
+}
 
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   anyDataReceived = true;
