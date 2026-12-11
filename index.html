@@ -1,8 +1,21 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r35
+  Rev: r36
   Changelog:
+    r36 - Filtros das pressões, ao lado da calibração da vazão (cartão
+          "Filtros das pressões"), um filtro por sinal (P1, P2 e ΔP):
+          nenhum, média móvel, exponencial (EMA), mediana + exponencial,
+          1€ e Kalman, todos com os parâmetros explicados na tela.
+          - Atraso estimado de cada filtro em ms (atraso de grupo para a
+            taxa de quadros atual) e ruído bruto x filtrado (desvio de 2 s).
+          - Gráfico ao vivo dos últimos 10 s, bruto e filtrado.
+          - Kalman: botão "Medir ruído" (3 s com a linha parada) que ajusta R.
+          - Gravação CSV (bruto e filtrado, pressostatos e estados), exportar
+            e importar os filtros; configuração salva no navegador.
+          O filtro age só na exibição (manômetros e vazão, esta pelo ΔP
+          filtrado). O alarme de sobrepressão e a calibração do Venturi usam
+          o valor bruto.
     r35 - Cartão de AUTOTESTE DA FAIXA DO SP160 (firmware G491 r27 com
           insuflador_g491_teste_faixa.hex): mostra a pressão ao vivo, a razão
           das contagens 80/160 inH2O e o resultado (confirmado / não aplicado
@@ -318,6 +331,54 @@
   }
   .zero-cartao.falha .zero-ocultar{ display:inline-block; }
 
+  /* r36: Venturi e Filtros lado a lado em tela larga */
+  .configs{
+    display:flex; flex-wrap:wrap; gap:20px; align-items:flex-start;
+    max-width:1800px; margin:0 auto 24px; padding:0 24px; box-sizing:border-box;
+  }
+  .configs > .vent-card, .configs > .filt-card{ flex:1 1 640px; min-width:0; max-width:none; margin:0; padding:0; }
+
+  /* card de filtros (r36) */
+  .filt-card > details{
+    background:var(--panel); border:1px solid rgba(255,255,255,0.12); border-radius:12px; padding:14px 20px;
+  }
+  .filt-card summary{
+    cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px;
+    color:#F5F5F0; font-weight:700; font-size:15px;
+  }
+  .filt-card summary::-webkit-details-marker{ display:none; }
+  .filt-card summary .seta{ width:14px; height:14px; transition:transform .2s; flex:none; }
+  .filt-card details[open] summary .seta{ transform:rotate(90deg); }
+  .filt-abas{ display:flex; gap:6px; margin:14px 0 10px; flex-wrap:wrap; }
+  .filt-abas button{
+    background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.3); border-radius:8px;
+    padding:6px 14px; font-weight:700; font-size:13px; cursor:pointer;
+  }
+  .filt-abas button.ativa{ background:#F5F5F0; color:#0A1B22; }
+  .filt-linha{ display:flex; flex-wrap:wrap; gap:14px; align-items:center; color:var(--text-dim); font-size:13px; margin:8px 0; }
+  .filt-linha select, .filt-linha input{
+    background:rgba(255,255,255,0.08); color:#F5F5F0; border:1px solid rgba(255,255,255,0.25);
+    border-radius:6px; padding:5px 8px; font-size:13px;
+  }
+  .filt-linha input{ width:90px; }
+  .filt-param{ display:grid; grid-template-columns:auto 110px 1fr; gap:6px 12px; align-items:start; margin:10px 0; font-size:13px; color:var(--text-dim); }
+  .filt-param label{ color:#F5F5F0; font-weight:700; padding-top:5px; }
+  .filt-param input{
+    background:rgba(255,255,255,0.08); color:#F5F5F0; border:1px solid rgba(255,255,255,0.25);
+    border-radius:6px; padding:5px 8px; font-size:13px; width:100%; box-sizing:border-box;
+  }
+  .filt-param .ajuda{ line-height:1.45; padding-top:4px; }
+  .filt-desc{ font-size:13px; line-height:1.55; color:#DCE8EC; background:rgba(0,0,0,0.15); border-radius:8px; padding:10px 12px; margin:8px 0; }
+  .filt-medidas{ display:flex; flex-wrap:wrap; gap:18px; font-size:13px; color:var(--text-dim); margin:10px 0; }
+  .filt-medidas b{ color:#F5F5F0; font-family:monospace; font-size:15px; }
+  .filt-medidas .atraso b{ color:#E7B93C; font-size:18px; }
+  .filt-grafico{ background:rgba(0,0,0,0.18); border-radius:10px; padding:8px; margin-top:8px; }
+  .filt-grafico canvas{ width:100%; height:auto; display:block; }
+  .filt-legenda{ display:flex; gap:18px; font-size:12px; color:var(--text-dim); margin:4px 4px 6px; }
+  .filt-acoes{ display:flex; flex-wrap:wrap; gap:10px; margin-top:12px; align-items:center; }
+  .filt-acoes .grav{ color:#FF8A75; font-weight:700; font-size:13px; }
+  .filt-nota{ margin-top:10px; font-size:12px; color:var(--text-dim); line-height:1.6; }
+
   /* card do Venturi */
   .vent-card{
     max-width:1100px; margin:0 auto 24px; padding:0 24px;
@@ -464,6 +525,7 @@
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
   </div>
 
+  <div class="configs">
   <div class="vent-card">
     <details id="ventDetails">
       <summary>
@@ -543,6 +605,75 @@
         use Exportar para guardar ou levar para outro computador.
       </div>
     </details>
+  </div>
+  <div class="filt-card">
+    <details id="filtDetails">
+      <summary>
+        <span style="display:flex; align-items:center; gap:10px;">
+          <svg class="seta" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 L8 5 L3 9 Z" fill="#F5F5F0"/></svg>
+          Filtros das pressões (exibição)
+        </span>
+        <span class="vent-estado" id="filtResumo">--</span>
+      </summary>
+
+      <div class="filt-abas" id="filtAbas">
+        <button data-sinal="p1" class="ativa">P1</button>
+        <button data-sinal="p2">P2</button>
+        <button data-sinal="dp">ΔP (vazão)</button>
+      </div>
+
+      <div class="filt-linha">
+        <label>Filtro
+          <select id="filtTipo">
+            <option value="nenhum">Nenhum (sinal bruto)</option>
+            <option value="media">Média móvel</option>
+            <option value="ema">Exponencial (EMA)</option>
+            <option value="mediana_ema">Mediana + exponencial</option>
+            <option value="umeuro">1€ (one euro)</option>
+            <option value="kalman">Kalman</option>
+          </select>
+        </label>
+        <button class="vent-btn sec" id="filtCopiar">Copiar este filtro para P1, P2 e ΔP</button>
+      </div>
+
+      <div class="filt-desc" id="filtDesc"></div>
+      <div class="filt-param" id="filtParam"></div>
+
+      <div class="filt-medidas">
+        <span class="atraso">Atraso estimado: <b id="filtAtraso">--</b> ms</span>
+        <span>Ruído bruto (desvio, 2 s): <b id="filtRuidoB">--</b> mmHg</span>
+        <span>Ruído filtrado: <b id="filtRuidoF">--</b> mmHg</span>
+        <span>Taxa: <b id="filtTaxa">--</b> Hz</span>
+      </div>
+
+      <div class="filt-grafico">
+        <div class="filt-legenda">
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
+          <span id="filtJanela">últimos 10 s</span>
+        </div>
+        <canvas id="filtChart" width="1000" height="300" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
+      </div>
+
+      <div class="filt-acoes">
+        <button class="vent-btn" id="filtGravar">Gravar CSV</button>
+        <span class="grav" id="filtGravando"></span>
+        <button class="vent-btn sec" id="filtExport">Exportar filtros</button>
+        <button class="vent-btn sec" id="filtImportBtn">Importar filtros</button>
+        <input type="file" id="filtImport" accept=".json,application/json" hidden>
+        <button class="vent-btn perigo" id="filtZerar">Todos sem filtro</button>
+      </div>
+
+      <div class="filt-nota">
+        O filtro age só no que aparece na tela: manômetros P1 e P2 e a vazão (calculada com o ΔP filtrado).
+        <b>O alarme de sobrepressão usa sempre o valor bruto</b> e a calibração do Venturi usa a média de 3 s do valor bruto.
+        O atraso é o atraso de grupo do filtro com o sinal variando devagar, para a taxa de quadros atual
+        (a placa manda 50 Hz; sinais mais rápidos que ~25 Hz não aparecem aqui).
+        A gravação CSV guarda bruto e filtrado (separador ponto e vírgula, decimal com vírgula, abre direto no Excel).
+        A configuração fica salva neste navegador.
+      </div>
+    </details>
+  </div>
   </div>
 
   <div class="footer-note">
@@ -788,6 +919,332 @@ setInterval(()=>{
   }
 }, 1000);
 
+/* ============ Filtros das pressões (r36) ============
+   Agem só na exibição. Alarme = bruto. Calibração do Venturi = bruto (média 3 s).
+   Um filtro por sinal: P1, P2 e ΔP (o ΔP filtrado alimenta a vazão). */
+const FILT_TIPOS = {
+  nenhum: {
+    nome: 'Nenhum', params: [],
+    desc: 'Mostra o sinal exatamente como chega da placa. Use para ver os trancos reais da válvula e comparar.'
+  },
+  media: {
+    nome: 'Média móvel',
+    params: [ { k:'n', rot:'N (amostras)', min:2, max:100, passo:1, pad:10,
+      ajuda:'Quantas leituras seguidas entram na média. A 50 Hz, N = 10 cobre 0,2 s. Maior = mais liso e mais atraso; o atraso cresce linearmente com N.' } ],
+    desc: 'Faz a média das últimas N leituras. Simples e previsível: reduz o ruído aleatório na proporção de √N, mas trata todos os trancos igual e atrasa sempre a mesma coisa.'
+  },
+  ema: {
+    nome: 'Exponencial (EMA)',
+    params: [ { k:'tau', rot:'τ (ms)', min:5, max:5000, passo:5, pad:150,
+      ajuda:'Constante de tempo. Num degrau de pressão, o valor mostrado chega a 63 % do novo valor em τ e a 95 % em 3τ. Maior = mais liso e mais lento.' } ],
+    desc: 'Cada leitura nova puxa o valor mostrado uma fração na direção dela (média exponencial). Suave, leve e com um único ajuste. É o filtro mais fácil de levar depois para o firmware.'
+  },
+  mediana_ema: {
+    nome: 'Mediana + exponencial',
+    params: [
+      { k:'n', rot:'N mediana (ímpar)', min:3, max:15, passo:2, pad:5,
+        ajuda:'Janela da mediana. Trancos curtos que duram menos que metade da janela são removidos por inteiro (não viram "degrau"). N = 5 a 50 Hz remove trancos de até ~40 ms.' },
+      { k:'tau', rot:'τ (ms)', min:5, max:5000, passo:5, pad:100,
+        ajuda:'Constante de tempo da exponencial aplicada depois da mediana, para alisar o que sobrou. Mesmo significado do filtro EMA.' } ],
+    desc: 'Primeiro a mediana descarta os picos isolados (trancos da válvula proporcional), depois a exponencial suaviza. Bom quando o ruído é "aos solavancos" e não aleatório.'
+  },
+  umeuro: {
+    nome: '1€ (one euro)',
+    params: [
+      { k:'fcmin', rot:'fc mín (Hz)', min:0.05, max:20, passo:0.05, pad:1.0,
+        ajuda:'Frequência de corte com a pressão parada. Menor = mais liso quando parado (e mais atraso parado). 1 Hz ≈ τ de 160 ms.' },
+      { k:'beta', rot:'β', min:0, max:5, passo:0.01, pad:0.05,
+        ajuda:'Quanto o corte sobe quando a pressão muda rápido (por mmHg/s de velocidade). Maior = acompanha subidas e descidas com menos atraso, mas deixa passar mais tranco durante o movimento. 0 = vira uma EMA fixa.' },
+      { k:'dcut', rot:'fc derivada (Hz)', min:0.1, max:10, passo:0.1, pad:1.0,
+        ajuda:'Filtro da velocidade usada para decidir o corte. Normalmente fica em 1 Hz; só mexa se o filtro "piscar" entre liso e rápido.' } ],
+    desc: 'Filtro adaptativo: alisa forte com a pressão parada e abre o corte quando ela muda de verdade, para não atrasar. Muito usado em mostradores e telas.'
+  },
+  kalman: {
+    nome: 'Kalman',
+    params: [
+      { k:'R', rot:'R (mmHg²)', min:0.00001, max:100, passo:0.0001, pad:0.01,
+        ajuda:'Variância do ruído da medida: o quanto a leitura "treme" com a pressão parada (desvio² ). Use o botão "Medir ruído" com a linha parada. Maior R = confia menos na leitura = mais liso.' },
+      { k:'Q', rot:'Q (mmHg²/amostra)', min:0.0000001, max:100, passo:0.00001, pad:0.0005,
+        ajuda:'Quanto a pressão real pode mudar de uma amostra para a outra. Maior Q = segue mudanças mais rápido (menos atraso, menos liso). O que importa é a razão Q/R.' } ],
+    desc: 'Estima a pressão real combinando a previsão (pressão quase constante) com cada leitura, pesando pelo ruído do sensor (R) e pela variação esperada do processo (Q). Em regime vira uma exponencial com ganho ótimo para esse ruído.'
+  }
+};
+const FILT_CHAVE = 'painelSerial.filtros.v1';
+const FILT_SINAIS = { p1:'P1', p2:'P2', dp:'ΔP' };
+
+class FiltroSinal {
+  constructor(cfg){ this.definir(cfg); }
+  definir(cfg){ this.cfg = Object.assign({ tipo:'nenhum' }, cfg); this.zerar(); }
+  zerar(){ this.buf = []; this.y = NaN; this.dx = 0; this.xant = NaN; this.P = NaN; }
+  static alfa(dtMs, tauMs){ return 1 - Math.exp(-dtMs / Math.max(tauMs, 1e-6)); }
+  passo(x, dtMs){
+    if(!Number.isFinite(x)){ this.zerar(); return NaN; }
+    const c = this.cfg, dt = Math.max(dtMs || 20, 1);
+    switch(c.tipo){
+      case 'media': {
+        this.buf.push(x); while(this.buf.length > c.n) this.buf.shift();
+        return this.buf.reduce((a,b)=>a+b,0) / this.buf.length;
+      }
+      case 'ema': {
+        if(!Number.isFinite(this.y)) this.y = x;
+        this.y += FiltroSinal.alfa(dt, c.tau) * (x - this.y); return this.y;
+      }
+      case 'mediana_ema': {
+        this.buf.push(x); while(this.buf.length > c.n) this.buf.shift();
+        const o = [...this.buf].sort((a,b)=>a-b), m = o[Math.floor(o.length/2)];
+        if(!Number.isFinite(this.y)) this.y = m;
+        this.y += FiltroSinal.alfa(dt, c.tau) * (m - this.y); return this.y;
+      }
+      case 'umeuro': {
+        const a = fc => { const tau = 1000 / (2*Math.PI*fc); return 1 / (1 + tau/dt); };
+        if(!Number.isFinite(this.y)){ this.y = x; this.xant = x; this.dx = 0; return x; }
+        const dxBruto = (x - this.xant) * 1000 / dt; this.xant = x;
+        this.dx += a(c.dcut) * (dxBruto - this.dx);
+        const fc = c.fcmin + c.beta * Math.abs(this.dx);
+        this.y += a(fc) * (x - this.y); return this.y;
+      }
+      case 'kalman': {
+        if(!Number.isFinite(this.y)){ this.y = x; this.P = c.R; return x; }
+        this.P += c.Q;
+        const K = this.P / (this.P + c.R);
+        this.y += K * (x - this.y); this.P *= (1 - K); return this.y;
+      }
+      default: return x;
+    }
+  }
+  /* atraso de grupo (sinal lento), em ms, para o período de amostra T */
+  atrasoMs(T){
+    const c = this.cfg, emaAtraso = tau => { const a = FiltroSinal.alfa(T, tau); return (1-a)/a*T; };
+    switch(c.tipo){
+      case 'media': return (c.n - 1) / 2 * T;
+      case 'ema': return emaAtraso(c.tau);
+      case 'mediana_ema': return (c.n - 1) / 2 * T + emaAtraso(c.tau);
+      case 'umeuro': { const tau = 1000/(2*Math.PI*c.fcmin), a = 1/(1+tau/T); return (1-a)/a*T; }
+      case 'kalman': { const Pp = (c.Q + Math.sqrt(c.Q*c.Q + 4*c.Q*c.R)) / 2, K = Pp/(Pp + c.R); return (1-K)/K*T; }
+      default: return 0;
+    }
+  }
+}
+
+function filtPadrao(tipo){
+  const cfg = { tipo };
+  for(const p of FILT_TIPOS[tipo].params) cfg[p.k] = p.pad;
+  return cfg;
+}
+const filtros = { p1:new FiltroSinal(filtPadrao('nenhum')), p2:new FiltroSinal(filtPadrao('nenhum')), dp:new FiltroSinal(filtPadrao('nenhum')) };
+function filtValidar(cfg){
+  if(!cfg || !FILT_TIPOS[cfg.tipo]) return null;
+  const out = { tipo: cfg.tipo };
+  for(const p of FILT_TIPOS[cfg.tipo].params){
+    let v = Number(cfg[p.k]);
+    if(!Number.isFinite(v)) v = p.pad;
+    v = Math.min(p.max, Math.max(p.min, v));
+    if(p.k === 'n' && cfg.tipo === 'mediana_ema' && v % 2 === 0) v += 1;
+    if(p.k === 'n') v = Math.round(v);
+    out[p.k] = v;
+  }
+  return out;
+}
+function filtSalvar(){
+  try{ localStorage.setItem(FILT_CHAVE, JSON.stringify({ p1:filtros.p1.cfg, p2:filtros.p2.cfg, dp:filtros.dp.cfg })); }catch(e){}
+}
+(function filtCarregar(){
+  try{
+    const o = JSON.parse(localStorage.getItem(FILT_CHAVE) || 'null');
+    if(o) for(const s of ['p1','p2','dp']){ const v = filtValidar(o[s]); if(v) filtros[s].definir(v); }
+  }catch(e){}
+})();
+
+/* histórico para o gráfico e o ruído: últimos 10 s */
+const FILT_JANELA_MS = 10000;
+const filtHist = { p1:[], p2:[], dp:[] };   // {t, b, f}
+let filtUltimoT = 0, filtPeriodo = 20;
+let filtAba = 'p1';
+let filtRuidoMedindo = null;               // {sinal, fim, vals:[]}
+
+/* chamado a cada quadro com os valores brutos; devolve os filtrados */
+function filtrarQuadro(p1, p2){
+  const t = performance.now();
+  const dt = filtUltimoT ? t - filtUltimoT : 20;
+  filtUltimoT = t;
+  if(dt > 0 && dt < 200) filtPeriodo += 0.05 * (dt - filtPeriodo);
+  const dpB = (Number.isFinite(p1) && Number.isFinite(p2)) ? p1 - p2 : NaN;
+  const f1 = filtros.p1.passo(p1, dt), f2 = filtros.p2.passo(p2, dt), fdp = filtros.dp.passo(dpB, dt);
+  for(const [s, b, f] of [['p1', p1, f1], ['p2', p2, f2], ['dp', dpB, fdp]]){
+    const h = filtHist[s]; h.push({ t, b, f });
+    while(h.length && t - h[0].t > FILT_JANELA_MS) h.shift();
+  }
+  if(filtRuidoMedindo){
+    const v = { p1, p2, dp:dpB }[filtRuidoMedindo.sinal];
+    if(Number.isFinite(v)) filtRuidoMedindo.vals.push(v);
+    if(t >= filtRuidoMedindo.fim) filtRuidoConcluir();
+  }
+  if(filtGravando) filtGravarLinha(t, p1, p2, dpB, f1, f2, fdp);
+  return { f1, f2, fdp };
+}
+
+/* ---- interface ---- */
+const filtTipoSel = document.getElementById('filtTipo');
+function filtDesvio(arr){
+  const v = arr.filter(Number.isFinite); if(v.length < 5) return NaN;
+  const m = v.reduce((a,b)=>a+b,0)/v.length;
+  return Math.sqrt(v.reduce((a,b)=>a+(b-m)*(b-m),0)/(v.length-1));
+}
+function filtFmt(v, casas){ return Number.isFinite(v) ? v.toFixed(casas).replace('.', ',') : '--'; }
+function filtRenderParams(){
+  const f = filtros[filtAba], tipo = f.cfg.tipo, def = FILT_TIPOS[tipo];
+  filtTipoSel.value = tipo;
+  document.getElementById('filtDesc').textContent = def.desc;
+  const box = document.getElementById('filtParam');
+  box.innerHTML = '';
+  for(const p of def.params){
+    const lab = document.createElement('label'); lab.textContent = p.rot;
+    const inp = document.createElement('input');
+    inp.type = 'number'; inp.min = p.min; inp.max = p.max; inp.step = p.passo; inp.value = f.cfg[p.k];
+    inp.onchange = ()=>{
+      const cfg = Object.assign({}, f.cfg); cfg[p.k] = inp.value;
+      const v = filtValidar(cfg); f.definir(v); inp.value = v[p.k]; filtSalvar(); filtAtualizarInfo();
+    };
+    const aj = document.createElement('div'); aj.className = 'ajuda'; aj.textContent = p.ajuda;
+    box.append(lab, inp, aj);
+    if(tipo === 'kalman' && p.k === 'R'){
+      const b = document.createElement('button'); b.className = 'vent-btn sec'; b.textContent = 'Medir ruído (3 s, linha parada)';
+      b.style.gridColumn = '2 / 4'; b.style.justifySelf = 'start';
+      b.onclick = ()=>{ filtRuidoMedindo = { sinal:filtAba, fim:performance.now() + 3000, vals:[] }; b.textContent = 'Medindo... mantenha a linha parada'; b.disabled = true; };
+      box.append(document.createElement('span'), b);
+    }
+  }
+  filtAtualizarInfo();
+}
+function filtRuidoConcluir(){
+  const m = filtRuidoMedindo; filtRuidoMedindo = null;
+  const d = filtDesvio(m.vals);
+  if(Number.isFinite(d)){
+    const f = filtros[m.sinal];
+    if(f.cfg.tipo === 'kalman'){ const cfg = Object.assign({}, f.cfg, { R: Math.max(d*d, 0.00001) }); f.definir(filtValidar(cfg)); filtSalvar(); }
+  }
+  filtRenderParams();
+}
+function filtAtualizarInfo(){
+  const T = filtPeriodo;
+  const at = filtros[filtAba].atrasoMs(T);
+  document.getElementById('filtAtraso').textContent = Math.round(at) + (filtros[filtAba].cfg.tipo === 'umeuro' ? ' (parado)' : '');
+  const h = filtHist[filtAba], t = performance.now(), rec = h.filter(e => t - e.t <= 2000);
+  document.getElementById('filtRuidoB').textContent = filtFmt(filtDesvio(rec.map(e=>e.b)), 3);
+  document.getElementById('filtRuidoF').textContent = filtFmt(filtDesvio(rec.map(e=>e.f)), 3);
+  document.getElementById('filtTaxa').textContent = filtFmt(1000 / T, 1);
+  const res = ['p1','p2','dp'].map(s => `${FILT_SINAIS[s]}: ${FILT_TIPOS[filtros[s].cfg.tipo].nome}` + (filtros[s].cfg.tipo !== 'nenhum' ? ` (${Math.round(filtros[s].atrasoMs(T))} ms)` : ''));
+  document.getElementById('filtResumo').textContent = res.join(' · ');
+}
+document.getElementById('filtAbas').addEventListener('click', e=>{
+  const b = e.target.closest('button[data-sinal]'); if(!b) return;
+  filtAba = b.dataset.sinal;
+  document.querySelectorAll('#filtAbas button').forEach(x => x.classList.toggle('ativa', x === b));
+  filtRenderParams();
+});
+filtTipoSel.onchange = ()=>{ filtros[filtAba].definir(filtPadrao(filtTipoSel.value)); filtSalvar(); filtRenderParams(); };
+document.getElementById('filtCopiar').onclick = ()=>{
+  const cfg = Object.assign({}, filtros[filtAba].cfg);
+  for(const s of ['p1','p2','dp']) filtros[s].definir(filtValidar(cfg));
+  filtSalvar(); filtAtualizarInfo();
+};
+document.getElementById('filtZerar').onclick = ()=>{
+  for(const s of ['p1','p2','dp']) filtros[s].definir(filtPadrao('nenhum'));
+  filtSalvar(); filtRenderParams();
+};
+document.getElementById('filtExport').onclick = ()=>{
+  const blob = new Blob([JSON.stringify({ tipo:'filtros-painel-serial', versao:1, p1:filtros.p1.cfg, p2:filtros.p2.cfg, dp:filtros.dp.cfg }, null, 2)], { type:'application/json' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = 'filtros_painel.json'; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+};
+document.getElementById('filtImportBtn').onclick = ()=> document.getElementById('filtImport').click();
+document.getElementById('filtImport').onchange = ev=>{
+  const f = ev.target.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = ()=>{
+    try{
+      const o = JSON.parse(r.result);
+      for(const s of ['p1','p2','dp']){ const v = filtValidar(o[s]); if(v) filtros[s].definir(v); }
+      filtSalvar(); filtRenderParams();
+    }catch(e){ alert('Arquivo de filtros inválido.'); }
+  };
+  r.readAsText(f); ev.target.value = '';
+};
+
+/* ---- gráfico bruto x filtrado ---- */
+const filtCanvas = document.getElementById('filtChart');
+function filtDesenhar(){
+  const det = document.getElementById('filtDetails');
+  if(!det.open) return;
+  const ctx = filtCanvas.getContext('2d'), W = filtCanvas.width, H = filtCanvas.height;
+  const ml = 64, mr = 14, mt = 12, mb = 30;
+  ctx.clearRect(0, 0, W, H);
+  const h = filtHist[filtAba], t1 = performance.now(), t0 = t1 - FILT_JANELA_MS;
+  const vals = []; for(const e of h){ if(Number.isFinite(e.b)) vals.push(e.b); if(Number.isFinite(e.f)) vals.push(e.f); }
+  let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
+  if(hi - lo < 0.5){ const c = (hi + lo) / 2; lo = c - 0.25; hi = c + 0.25; }
+  const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
+  const X = t => ml + (t - t0) / FILT_JANELA_MS * (W - ml - mr);
+  const Y = v => mt + (hi - v) / (hi - lo) * (H - mt - mb);
+  ctx.font = '22px sans-serif'; ctx.fillStyle = '#BFD8E2'; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = 1;
+  const passo = passoRedondo((hi - lo) / 5);
+  for(let v = Math.ceil(lo / passo) * passo; v <= hi; v += passo){
+    const y = Y(v); ctx.beginPath(); ctx.moveTo(ml, y); ctx.lineTo(W - mr, y); ctx.stroke();
+    ctx.fillText(v.toFixed(passo < 0.1 ? 2 : passo < 1 ? 1 : 0).replace('.', ','), 4, y + 7);
+  }
+  for(let s = 0; s <= 10; s += 2){ const x = X(t0 + s * 1000); ctx.fillText((s - 10) + ' s', x - 18, H - 6); }
+  const linha = (campo, cor, larg) => {
+    ctx.strokeStyle = cor; ctx.lineWidth = larg; ctx.beginPath(); let dentro = false;
+    for(const e of h){
+      const v = e[campo]; if(!Number.isFinite(v)){ dentro = false; continue; }
+      const x = X(e.t), y = Y(v);
+      if(!dentro){ ctx.moveTo(x, y); dentro = true; } else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  };
+  linha('b', '#8FA9B3', 1.5);
+  linha('f', '#e76624', 3);
+  ctx.fillStyle = '#F5F5F0'; ctx.fillText(FILT_SINAIS[filtAba] + ' (mmHg)', ml + 6, mt + 22);
+}
+setInterval(()=>{ filtDesenhar(); if(document.getElementById('filtDetails').open) filtAtualizarInfo(); }, 100);
+
+/* ---- gravação CSV ---- */
+let filtGravando = null;   // { linhas:[], t0 }
+function filtNum(v, casas){ return Number.isFinite(v) ? v.toFixed(casas).replace('.', ',') : ''; }
+function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
+  filtGravando.linhas.push([
+    Math.round(t - filtGravando.t0), filtNum(p1,2), filtNum(p2,2), filtNum(dp,3),
+    filtNum(f1,3), filtNum(f2,3), filtNum(fdp,4),
+    filtNum(filtVazaoMostrada,2), filtEstado.ent ? 1 : 0, filtEstado.sai ? 1 : 0, filtEstado.e1, filtEstado.e2
+  ].join(';'));
+}
+let filtVazaoMostrada = NaN;
+const filtEstado = { ent:false, sai:false, e1:'ok', e2:'ok' };
+document.getElementById('filtGravar').onclick = ()=>{
+  const btn = document.getElementById('filtGravar'), info = document.getElementById('filtGravando');
+  if(!filtGravando){
+    filtGravando = { linhas:[], t0:performance.now(), inicio:new Date() };
+    btn.textContent = 'Parar e salvar CSV';
+    const tick = setInterval(()=>{
+      if(!filtGravando){ clearInterval(tick); info.textContent = ''; return; }
+      info.textContent = `Gravando: ${filtGravando.linhas.length} linhas · ${((performance.now() - filtGravando.t0)/1000).toFixed(0)} s`;
+    }, 500);
+    return;
+  }
+  const g = filtGravando; filtGravando = null; btn.textContent = 'Gravar CSV';
+  const cab = [
+    `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')}`,
+    `# Filtros: ` + ['p1','p2','dp'].map(s => FILT_SINAIS[s] + '=' + JSON.stringify(filtros[s].cfg)).join(' | '),
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2'
+  ];
+  const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
+  const d = g.inicio, z = n => String(n).padStart(2,'0');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `gravacao_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.csv`;
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+};
+filtRenderParams();
+
 /* ============ Autoteste da faixa do SP160 (r35) ============ */
 const atFundo = document.getElementById('atFundo');
 let atUltimoMs = 0;
@@ -827,6 +1284,7 @@ function atualizarPressMute(){
 }
 pressMute.onclick = ()=>{ pressSilenciado = !pressSilenciado; atualizarPressMute(); };
 function pressostatos(ent, sai){
+  if(typeof filtEstado !== 'undefined'){ filtEstado.ent = ent; filtEstado.sai = sai; }
   pressCartaoEnt.classList.toggle('ativo', ent);
   pressCartaoSai.classList.toggle('ativo', sai);
   const algum = ent || sai;
@@ -887,9 +1345,14 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   quadrosNoSegundo++;
   gaugeP1.rotuloNaN = ROTULO_ESTADO[e1];
   gaugeP2.rotuloNaN = ROTULO_ESTADO[e2];
-  gaugeP1.target = pressaoParaMostrar(p1);
-  gaugeP2.target = pressaoParaMostrar(p2);
-  gaugeVazao.target = vazaoParaMostrar(p1, p2, vazao);
+  // r36: exibição filtrada (alarme e calibração continuam no bruto)
+  const { f1, f2, fdp } = filtrarQuadro(p1, p2);
+  filtEstado.e1 = e1; filtEstado.e2 = e2;
+  gaugeP1.target = pressaoParaMostrar(f1);
+  gaugeP2.target = pressaoParaMostrar(f2);
+  const p1v = Number.isFinite(f1) ? f1 : p1;
+  gaugeVazao.target = vazaoParaMostrar(p1v, Number.isFinite(fdp) ? p1v - fdp : NaN, vazao);
+  filtVazaoMostrada = gaugeVazao.target;
   if(venturi.fonte === 'venturi' && ventCalibrado()){
     if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
     else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
