@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r36
+  Rev: r37
   Changelog:
+    r37 - Listas de seleção legíveis no Windows: as opções abriam com texto
+          claro sobre fundo branco (sumiam). Agora todas as <option> usam
+          fundo escuro e texto claro.
     r36 - Filtros das pressões, ao lado da calibração da vazão (cartão
           "Filtros das pressões"), um filtro por sinal (P1, P2 e ΔP):
           nenhum, média móvel, exponencial (EMA), mediana + exponencial,
@@ -330,6 +333,10 @@
     border-radius:8px; padding:7px 16px; font-weight:700; cursor:pointer;
   }
   .zero-cartao.falha .zero-ocultar{ display:inline-block; }
+
+  /* r37: opções das listas legíveis (no Windows a lista abre com fundo branco) */
+  select option{ background:#0A1B22; color:#F5F5F0; }
+  select option:disabled{ color:#7F98A1; }
 
   /* r36: Venturi e Filtros lado a lado em tela larga */
   .configs{
