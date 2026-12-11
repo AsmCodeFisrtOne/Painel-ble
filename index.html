@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r27
+  Rev: r28
   Changelog:
+    r28 - A faixa de sobrepressão não empurra mais os manômetros: o espaço dela
+          fica sempre reservado no layout (invisível sem alarme), então os
+          manômetros não se deslocam quando o alarme liga ou desliga.
     r27 - Corrige o r26: 0,1 mmHg também mostra 0. Regra: P1/P2 <= 0,1 mmHg
           (inclusive negativo) aparecem como 0,0; a partir de 0,2 mostram o
           valor. Só a exibição; ΔP, calibração e alarme usam o valor real.
@@ -144,11 +147,13 @@
 
   /* faixa de alarme de sobrepressão */
   .alarm-bar{
-    display:none; align-items:center; justify-content:center; gap:16px;
+    display:flex; visibility:hidden;          /* r28: espaço sempre reservado */
+    align-items:center; justify-content:center; gap:16px;
+    min-height:52px; box-sizing:border-box;
     padding:12px 18px; background:var(--red); color:#fff;
     font-weight:800; font-size:18px; letter-spacing:0.5px;
   }
-  .alarm-bar.active{ display:flex; animation:alarmBlink .5s steps(1) infinite; }
+  .alarm-bar.active{ visibility:visible; animation:alarmBlink .5s steps(1) infinite; }
   .alarm-bar svg{ width:28px; height:28px; flex:none; }
   .alarm-bar button{
     background:#fff; color:var(--red); border:none; border-radius:8px;
