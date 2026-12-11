@@ -1,8 +1,9 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r38
+  Rev: r39
   Changelog:
+    r39 - N da mediana até 99 (ímpar; antes 15). Atraso máximo ~980 ms a 50 Hz.
     r38 - Novo layout: manômetros na vertical à esquerda (tamanho pela altura
           da tela: os três cabem numa tela Full HD; ficam fixos ao rolar a
           página) e, à direita, os Filtros em cima e a calibração da vazão
@@ -968,8 +969,8 @@ const FILT_TIPOS = {
   mediana_ema: {
     nome: 'Mediana + exponencial',
     params: [
-      { k:'n', rot:'N mediana (ímpar)', min:3, max:15, passo:2, pad:5,
-        ajuda:'Janela da mediana. Trancos curtos que duram menos que metade da janela são removidos por inteiro (não viram "degrau"). N = 5 a 50 Hz remove trancos de até ~40 ms.' },
+      { k:'n', rot:'N mediana (ímpar)', min:3, max:99, passo:2, pad:5,
+        ajuda:'Janela da mediana. Trancos curtos que duram menos que metade da janela são removidos por inteiro (não viram "degrau"). N = 5 a 50 Hz remove trancos de até ~40 ms; N = 99 (máximo) remove até ~980 ms, com ~980 ms de atraso.' },
       { k:'tau', rot:'τ (ms)', min:5, max:5000, passo:5, pad:100,
         ajuda:'Constante de tempo da exponencial aplicada depois da mediana, para alisar o que sobrou. Mesmo significado do filtro EMA.' } ],
     desc: 'Primeiro a mediana descarta os picos isolados (trancos da válvula proporcional), depois a exponencial suaviza. Bom quando o ruído é "aos solavancos" e não aleatório.'
@@ -1065,8 +1066,8 @@ function filtValidar(cfg){
     let v = Number(cfg[p.k]);
     if(!Number.isFinite(v)) v = p.pad;
     v = Math.min(p.max, Math.max(p.min, v));
-    if(p.k === 'n' && cfg.tipo === 'mediana_ema' && v % 2 === 0) v += 1;
     if(p.k === 'n') v = Math.round(v);
+    if(p.k === 'n' && cfg.tipo === 'mediana_ema' && v % 2 === 0) v = (v + 1 > p.max) ? v - 1 : v + 1;
     out[p.k] = v;
   }
   return out;
