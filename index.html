@@ -1,8 +1,21 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r31
+  Rev: r32
   Changelog:
+    r32 - Leitura da serial à prova de travamento:
+          - porta aberta com buffer de 64 kB (o padrão do Chrome é 255 bytes:
+            ~0,6 s de dados; se a página demorava, o buffer estourava, a
+            leitura dava erro e parava até desconectar e conectar);
+          - erro de leitura não encerra mais a conexão: o painel fecha e
+            reabre a mesma porta sozinho e continua;
+          - erro ao tratar um quadro não derruba a leitura;
+          - vigia: conectado e sem quadro por 3 s (depois de já ter recebido
+            dados) -> reabre a porta sozinho. O status mostra quantas
+            reaberturas houve ("Ao vivo · 50 Hz · 2 reconexões").
+          Buzzer também nos pressostatos: bip grave (1,2 kHz, 0,3 s a cada
+          1,2 s) enquanto o popup de pressostato estiver aberto, com botão
+          Silenciar. A sobrepressão tem prioridade (só toca o bip dela).
     r31 - O popup de sobrepressão fica na tela no mínimo 3 s depois de abrir,
           mesmo que a pressão volte ao normal antes (mostra os últimos
           valores acima do limite). O bip acompanha o popup.
@@ -247,6 +260,12 @@
   .press-cartao.entrada .titulo{ color:#E7B93C; }
   .press-cartao.saida   .titulo{ color:#5BC0EB; }
   .press-cartao .texto{ font-size:14px; line-height:1.55; color:#DCE8EC; }
+  .press-acoes{ flex-basis:100%; display:flex; justify-content:center; }
+  .press-acoes button{
+    background:#F5F5F0; color:#0A1B22; border:none; border-radius:10px;
+    font-weight:800; font-size:15px; padding:10px 22px; cursor:pointer;
+  }
+  .press-acoes button.muted{ opacity:.6; }
   @keyframes zeroCorre{ 0%{ transform:translateX(-100%); } 100%{ transform:translateX(250%); } }
   .zero-ocultar{
     display:none; margin-top:6px; background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.4);
@@ -369,6 +388,7 @@
       <div class="titulo">PRESSOSTATO DE SAÍDA ACIONADO</div>
       <div class="texto">O pressostato da linha de saída (J1) está acionado.<br>O aviso fecha sozinho quando ele for liberado.</div>
     </div>
+    <div class="press-acoes"><button id="pressMute">Silenciar</button></div>
   </div>
 
   <div class="zero-fundo" id="zeroFundo" role="alertdialog" aria-live="assertive" aria-labelledby="zeroTitulo">
@@ -655,7 +675,7 @@ function setStatus(mode){
   const txt = document.getElementById('statusText');
   dot.className = 'dot ' + (mode==='live' ? 'live' : mode==='off' ? 'off' : 'wait');
   txt.textContent =
-    mode==='live'    ? `Ao vivo · ${taxaHz} Hz` :
+    mode==='live'    ? `Ao vivo · ${taxaHz} Hz` + (reconexoes ? ` · ${reconexoes} ${reconexoes === 1 ? 'reconexão' : 'reconexões'}` : '') :
     mode==='off'     ? 'Desconectado' :
     mode==='startup' ? 'Iniciando' :
     mode==='nodata'  ? 'Conectado · sem dados' : 'Aguardando conexão';
@@ -700,16 +720,33 @@ setInterval(()=>{
   const fresco = (performance.now() - ultimoQuadroMs) < TIMEOUT_DADOS_MS;
   setStatus(fresco ? 'live' : 'nodata');
   if(!fresco){ avaliarAlarme(0, 0); pressostatos(false, false); }   // sem dado real não mantém alarme nem aviso
+  // r32: vigia - já recebeu dados e parou por 3 s: reabre a porta
+  if(anyDataReceived && leitor && !precisaReabrir && (performance.now() - ultimoQuadroMs) > 3000){
+    precisaReabrir = true;
+    ultimoQuadroMs = performance.now();          // espera mais 3 s antes de tentar de novo
+    leitor.cancel().catch(()=>{});
+  }
 }, 1000);
 
 /* ============ Avisos de pressostato (r29) ============ */
 const pressFundo = document.getElementById('pressFundo');
 const pressCartaoEnt = document.getElementById('pressCartaoEnt');
 const pressCartaoSai = document.getElementById('pressCartaoSai');
+const pressMute = document.getElementById('pressMute');
+let pressBipTimer = null, pressSilenciado = false;
+function bipPress(){ if(!pressSilenciado && !bipTimer) tom(1200, 0.3); }   // sobrepressão tem prioridade
+function atualizarPressMute(){
+  pressMute.textContent = pressSilenciado ? 'Som desligado' : 'Silenciar';
+  pressMute.classList.toggle('muted', pressSilenciado);
+}
+pressMute.onclick = ()=>{ pressSilenciado = !pressSilenciado; atualizarPressMute(); };
 function pressostatos(ent, sai){
   pressCartaoEnt.classList.toggle('ativo', ent);
   pressCartaoSai.classList.toggle('ativo', sai);
-  pressFundo.classList.toggle('visivel', ent || sai);
+  const algum = ent || sai;
+  pressFundo.classList.toggle('visivel', algum);
+  if(algum && !pressBipTimer){ bipPress(); pressBipTimer = setInterval(bipPress, 1200); }
+  if(!algum && pressBipTimer){ clearInterval(pressBipTimer); pressBipTimer = null; pressSilenciado = false; atualizarPressMute(); }
 }
 
 /* ============ Parser do protocolo ============ */
@@ -1472,15 +1509,17 @@ function fecharAlarme(){
   pararBip(); silenciado = false; atualizarMute();
 }
 
-function bip(){
-  if(!audioCtx || silenciado) return;
+function tom(freq, dur){
+  if(!audioCtx) return;
+  if(audioCtx.state === 'suspended') audioCtx.resume();
   const osc = audioCtx.createOscillator(), gain = audioCtx.createGain();
-  osc.type = 'square'; osc.frequency.value = 2400;
+  osc.type = 'square'; osc.frequency.value = freq;
   gain.gain.value = 0.15;
   osc.connect(gain).connect(audioCtx.destination);
   const t = audioCtx.currentTime;
-  osc.start(t); osc.stop(t + 0.18);
+  osc.start(t); osc.stop(t + dur);
 }
+function bip(){ if(!silenciado) tom(2400, 0.18); }
 function iniciarBip(){ if(!bipTimer){ bip(); bipTimer = setInterval(bip, 400); } }
 function pararBip(){ clearInterval(bipTimer); bipTimer = null; }
 function atualizarMute(){
@@ -1504,9 +1543,7 @@ async function conectar(){
 
   try{
     porta = await navigator.serial.requestPort();
-    await porta.open({ baudRate: BAUD });
-    // DTR/RTS em nível que não reseta nem coloca o ESP32 em modo boot
-    try{ await porta.setSignals({ dataTerminalReady:false, requestToSend:false }); }catch(e){}
+    await abrirPorta();
   }catch(err){
     if(err.name !== 'NotFoundError') alert('Falha ao abrir a porta: ' + err.message);
     porta = null;
@@ -1514,6 +1551,7 @@ async function conectar(){
   }
 
   conectado = true;
+  reconexoes = 0; precisaReabrir = false;
   rxBuf.length = 0;
   gauges.forEach(g=>{ if(g.mode !== 'startup') g.mode = 'live'; });
   setStatus('nodata');
@@ -1523,23 +1561,48 @@ async function conectar(){
   lerLoop();
 }
 
+/* r32: abre com buffer grande; DTR/RTS em nível que não reseta nem coloca o ESP32 em modo boot */
+async function abrirPorta(){
+  await porta.open({ baudRate: BAUD, bufferSize: 65536 });
+  try{ await porta.setSignals({ dataTerminalReady:false, requestToSend:false }); }catch(e){}
+}
+let reconexoes = 0, precisaReabrir = false;
+
+/* r32: leitura que se recupera sozinha. Erro de leitura (buffer estourado,
+   quadro quebrado, travamento) -> fecha e reabre a mesma porta e continua.
+   Só para de vez se o usuário desconectar ou a porta sumir (cabo removido). */
 async function lerLoop(){
-  try{
-    while(porta && porta.readable && conectado){
+  while(conectado && porta){
+    try{
+      if(!porta.readable) throw new Error('porta sem leitura');
       leitor = porta.readable.getReader();
       try{
         while(true){
           const { value, done } = await leitor.read();
           if(done) break;
-          if(value) processarBytes(value);
+          if(value){
+            try{ processarBytes(value); }
+            catch(e){ console.error('erro ao tratar quadro:', e); }
+          }
         }
       } finally {
-        leitor.releaseLock();
+        try{ leitor.releaseLock(); }catch(e){}
         leitor = null;
       }
+    }catch(err){
+      console.warn('leitura interrompida:', err && err.name, err && err.message);
+      precisaReabrir = true;
     }
-  }catch(err){
-    console.error(err);   // cabo removido etc.
+    if(!conectado) break;
+    if(precisaReabrir){
+      precisaReabrir = false;
+      reconexoes++;
+      try{ await porta.close(); }catch(e){}
+      await new Promise(r => setTimeout(r, 300));
+      if(!conectado) break;
+      try{ await abrirPorta(); rxBuf.length = 0; }
+      catch(e){ console.error('não foi possível reabrir a porta:', e); break; }
+    }
   }
   await fecharPorta();
   aoDesconectar();
