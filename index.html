@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r32
+  Rev: r33
   Changelog:
+    r33 - Filtro contra quadros "fantasma" (ruído na serial com o insuflador
+          desligado, que às vezes passava no XOR e aparecia como Ao vivo com
+          pressão inexistente). Um quadro só é aceito se:
+            - o XOR confere;
+            - P1 e P2 estão em ±3200,0 mmHg ou são códigos (0x7FFD..0x7FFF);
+            - a vazão (bits 0..13) é no máximo 100,0 L/min;
+          e o painel só passa a usar os quadros depois de 5 quadros bons
+          SEGUIDOS, cada um até 100 ms depois do anterior (a placa manda a
+          cada 20 ms), sem nenhum byte de lixo entre eles. Qualquer byte
+          descartado ou intervalo maior que 100 ms zera essa contagem. Isso
+          barra também os quadros de ruído que o ESP32 repassa soltos.
     r32 - Leitura da serial à prova de travamento:
           - porta aberta com buffer de 64 kB (o padrão do Chrome é 255 bytes:
             ~0,6 s de dados; se a página demorava, o buffer estourava, a
@@ -749,23 +760,36 @@ function pressostatos(ent, sai){
   if(!algum && pressBipTimer){ clearInterval(pressBipTimer); pressBipTimer = null; pressSilenciado = false; atualizarPressMute(); }
 }
 
-/* ============ Parser do protocolo ============ */
+/* ============ Parser do protocolo ============
+   r33: além do XOR, confere se os valores são possíveis e exige 5 quadros
+   bons seguidos, sem lixo entre eles, antes de usar os dados. */
 const rxBuf = [];
+const QUADROS_SEGUIDOS_MIN = 5;
+let quadrosSeguidos = 0, quadrosDescartados = 0, tUltimoBom = 0;
+const INTERVALO_MAX_MS = 100;
+function plausivel(r1, r2, rv){
+  const ok = r => (r >= -32000 && r <= 32000) || (r >= 0x7FFD && r <= 0x7FFF);
+  return ok(r1) && ok(r2) && (rv & 0x3FFF) <= 1000;
+}
 function processarBytes(bytes){
   for(const b of bytes) rxBuf.push(b);
   while(rxBuf.length >= FRAME_LEN){
-    if(rxBuf[0] !== SYNC){ rxBuf.shift(); continue; }
+    if(rxBuf[0] !== SYNC){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
     let cs = 0;
     for(let i=1;i<=6;i++) cs ^= rxBuf[i];
-    if(cs !== rxBuf[7]){ rxBuf.shift(); continue; }   // checksum errado: ressincroniza
-    const q = rxBuf.splice(0, FRAME_LEN);
-    const dv = new DataView(new Uint8Array(q).buffer);
+    if(cs !== rxBuf[7]){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }   // checksum errado: ressincroniza
+    const dv = new DataView(new Uint8Array(rxBuf.slice(0, FRAME_LEN)).buffer);
     const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
     const rv = dv.getUint16(5,true);
+    if(!plausivel(r1, r2, rv)){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
+    rxBuf.splice(0, FRAME_LEN);
+    const agora = performance.now();
+    if(agora - tUltimoBom > INTERVALO_MAX_MS) quadrosSeguidos = 0;   // quadro isolado: recomeça a contagem
+    tUltimoBom = agora;
+    if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN){ quadrosSeguidos++; if(quadrosSeguidos < QUADROS_SEGUIDOS_MIN) continue; }
     pressostatos(!!(rv & 0x8000), !!(rv & 0x4000));
     onQuadro(decodPressao(r1), decodPressao(r2), (rv & 0x3FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
-  if(rxBuf.length > 256) rxBuf.splice(0, rxBuf.length - FRAME_LEN);
 }
 
 /* códigos no lugar de P1/P2 */

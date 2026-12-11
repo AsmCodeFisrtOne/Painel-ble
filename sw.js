@@ -1,5 +1,5 @@
 // r25: busca primeiro na rede (sempre pega a versão nova); cache só como reserva offline
-const CACHE = 'painel-serial-r32';
+const CACHE = 'painel-serial-r33';
 const ASSETS = ['./', './index.html', './manifest.json', './icon.svg'];
 
 self.addEventListener('install', (e)=>{
