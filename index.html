@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r42
+  Rev: r43
   Changelog:
+    r43 - Kalman com proteções: mediana antes (N ímpar, 1 = desligada, padrão 5)
+          e limite de inovação em σ (padrão 4): leitura longe demais da
+          estimativa é barrada; com "Persistência" leituras seguidas barradas do
+          mesmo lado (padrão 3) o filtro aceita o degrau e reinicia. O atraso
+          estimado inclui a mediana. Configurações antigas do Kalman ganham os
+          valores padrão.
     r42 - Coleta: botão Voltar em cada passo (refaz o passo anterior do zero e
           descarta o que ele gravou; nos patamares vira "Refazer o último ponto").
           Sem voltar no resultado. "Refazer" por etapa (card e aba de coleta):
@@ -1157,8 +1163,14 @@ const FILT_TIPOS = {
       { k:'R', rot:'R (mmHg²)', min:0.00001, max:100, passo:0.0001, pad:0.01,
         ajuda:'Variância do ruído da medida: o quanto a leitura "treme" com a pressão parada (desvio² ). Use o botão "Medir ruído" com a linha parada. Maior R = confia menos na leitura = mais liso.' },
       { k:'Q', rot:'Q (mmHg²/amostra)', min:0.0000001, max:100, passo:0.00001, pad:0.0005,
-        ajuda:'Quanto a pressão real pode mudar de uma amostra para a outra. Maior Q = segue mudanças mais rápido (menos atraso, menos liso). O que importa é a razão Q/R.' } ],
-    desc: 'Estima a pressão real combinando a previsão (pressão quase constante) com cada leitura, pesando pelo ruído do sensor (R) e pela variação esperada do processo (Q). Em regime vira uma exponencial com ganho ótimo para esse ruído.'
+        ajuda:'Quanto a pressão real pode mudar de uma amostra para a outra. Maior Q = segue mudanças mais rápido (menos atraso, menos liso). O que importa é a razão Q/R.' },
+      { k:'nmed', rot:'N mediana antes (ímpar)', min:1, max:99, passo:2, pad:5,
+        ajuda:'Mediana aplicada ANTES do Kalman, para tirar os trancos da válvula (o Kalman sozinho é puxado por cada pico). 1 = desligada. N = 5 a 50 Hz remove picos de até ~40 ms e soma (N−1)/2 amostras de atraso (40 ms).' },
+      { k:'gate', rot:'Limite de inovação (σ)', min:0, max:20, passo:0.5, pad:4,
+        ajuda:'Leitura que cai mais longe da estimativa do que este número de desvios (√(P+R)) é barrada e não entra no filtro. 0 = desligado. 3 a 5 é o usual. Se várias leituras seguidas forem barradas do mesmo lado, é mudança de verdade: o filtro aceita e salta para o novo valor (veja "Persistência").' },
+      { k:'pers', rot:'Persistência (amostras)', min:1, max:50, passo:1, pad:3,
+        ajuda:'Quantas leituras seguidas barradas do mesmo lado fazem o filtro aceitar um degrau real e reiniciar no novo valor. A 50 Hz, 3 = 60 ms. Menor = reage mais rápido a degraus; maior = barra trancos mais longos.' } ],
+    desc: 'Estima a pressão real combinando a previsão (pressão quase constante) com cada leitura, pesando pelo ruído do sensor (R) e pela variação esperada do processo (Q). Em regime vira uma exponencial com ganho ótimo para esse ruído. Proteções: mediana antes (picos curtos) e limite de inovação (leituras absurdas), com reinício automático em degraus reais. Sempre converge: com Q e R fixos o ganho vai para um valor constante, que no firmware pode ser pré-calculado.'
   }
 };
 const FILT_CHAVE = 'painelSerial.filtros.v1';
@@ -1196,10 +1208,25 @@ class FiltroSinal {
         this.y += a(fc) * (x - this.y); return this.y;
       }
       case 'kalman': {
-        if(!Number.isFinite(this.y)){ this.y = x; this.P = c.R; return x; }
+        // r43: mediana antes + limite de inovação com persistência
+        let m = x;
+        if(c.nmed > 1){
+          this.buf.push(x); while(this.buf.length > c.nmed) this.buf.shift();
+          const o = [...this.buf].sort((a,b)=>a-b); m = o[Math.floor(o.length/2)];
+        }
+        if(!Number.isFinite(this.y)){ this.y = m; this.P = c.R; this.barr = 0; this.barrLado = 0; this.barrTot = 0; return m; }
         this.P += c.Q;
-        const K = this.P / (this.P + c.R);
-        this.y += K * (x - this.y); this.P *= (1 - K); return this.y;
+        const nu = m - this.y, S = this.P + c.R;
+        if(c.gate > 0 && Math.abs(nu) > c.gate * Math.sqrt(S)){
+          const lado = Math.sign(nu);
+          this.barr = (lado === this.barrLado) ? this.barr + 1 : 1; this.barrLado = lado;
+          this.barrTot = (this.barrTot || 0) + 1;
+          if(this.barr >= c.pers){ this.y = m; this.P = c.R; this.barr = 0; this.barrLado = 0; }   // degrau real: reinicia
+          return this.y;
+        }
+        this.barr = 0; this.barrLado = 0;
+        const K = this.P / S;
+        this.y += K * nu; this.P *= (1 - K); return this.y;
       }
       default: return x;
     }
@@ -1212,7 +1239,7 @@ class FiltroSinal {
       case 'ema': return emaAtraso(c.tau);
       case 'mediana_ema': return (c.n - 1) / 2 * T + emaAtraso(c.tau);
       case 'umeuro': { const tau = 1000/(2*Math.PI*c.fcmin), a = 1/(1+tau/T); return (1-a)/a*T; }
-      case 'kalman': { const Pp = (c.Q + Math.sqrt(c.Q*c.Q + 4*c.Q*c.R)) / 2, K = Pp/(Pp + c.R); return (1-K)/K*T; }
+      case 'kalman': { const Pp = (c.Q + Math.sqrt(c.Q*c.Q + 4*c.Q*c.R)) / 2, K = Pp/(Pp + c.R); return (1-K)/K*T + (Math.max(1, c.nmed || 1) - 1) / 2 * T; }
       default: return 0;
     }
   }
@@ -1232,7 +1259,8 @@ function filtValidar(cfg){
     if(!Number.isFinite(v)) v = p.pad;
     v = Math.min(p.max, Math.max(p.min, v));
     if(p.k === 'n') v = Math.round(v);
-    if(p.k === 'n' && cfg.tipo === 'mediana_ema' && v % 2 === 0) v = (v + 1 > p.max) ? v - 1 : v + 1;
+    if(p.k === 'nmed' || p.k === 'pers') v = Math.round(v);
+    if(((p.k === 'n' && cfg.tipo === 'mediana_ema') || p.k === 'nmed') && v % 2 === 0) v = (v + 1 > p.max) ? v - 1 : v + 1;
     out[p.k] = v;
   }
   return out;
