@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r43
+  Rev: r44
   Changelog:
+    r44 - Temperatura dos dois SP160 (quadro 0xAA, 1 por segundo; G491 r29,
+          G431 r28, ESP32 r6): selo sobre os manômetros P1 e P2 e colunas
+          T_P1_C / T_P2_C no CSV.
+          Gravação CSV em partes de 1 hora (um arquivo por hora, nome com
+          _parteN) e fim automático em 5 h, com alarme na tela e bipes até
+          clicar em OK. A troca de parte funciona mesmo sem dados chegando.
+          Critério de histerese da calibração (etapa 2) de 0,10 para 0,30 mmHg
+          (histerese típica do SP160 ~0,15 mmHg, datasheet).
+          Filtro padrão = Kalman (R 0,0000496, Q 0,0000015, mediana 5,
+          limite 4σ, persistência 3) em P1, P2 e ΔP. Os três cards abrem
+          sempre fechados.
     r43 - Kalman com proteções: mediana antes (N ímpar, 1 = desligada, padrão 5)
           e limite de inovação em σ (padrão 4): leitura longe demais da
           estimativa é barrada; com "Persistência" leituras seguidas barradas do
@@ -293,6 +304,12 @@
     width:clamp(280px, 28vw, 460px);
     border-radius:50%;
   }
+  .gauge-card{ position:relative; }
+  .temp-sens{ position:absolute; top:2%; right:0; display:flex; align-items:center; gap:4px; font-size:13px; color:#DCE8EC; background:rgba(10,27,34,0.75); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:3px 9px; }
+  .temp-sens svg{ width:14px; height:14px; color:#E7B93C; }
+  .temp-sens b{ font-family:monospace; font-size:14px; color:#F5F5F0; }
+  .temp-sens.velho b{ color:#BFD8E2; }
+  .temp-sens[hidden]{ display:none; }
   .gauge-card.alarm{ animation:gaugeBlink .5s steps(1) infinite; }
   @keyframes gaugeBlink{ 0%{ box-shadow:0 0 0 6px var(--red), 0 0 30px var(--red); } 50%{ box-shadow:none; } }
   canvas{ width:100%; height:auto; display:block; }
@@ -687,14 +704,14 @@
 
   <div class="layout" id="vistaPainel">
   <div class="gauges">
-    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas></div>
-    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas></div>
+    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens" id="tempP1" hidden title="Temperatura do sensor P1 (SP160)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens" id="tempP2" hidden title="Temperatura do sensor P2 (SP160)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><b>--</b> °C</div></div>
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
   </div>
 
   <div class="configs">
   <div class="cal-card" id="calCard">
-    <details id="calDetails" open>
+    <details id="calDetails">
       <summary>
         <span style="display:flex; align-items:center; gap:10px;">
           <svg class="seta" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 L8 5 L3 9 Z" fill="#F5F5F0"/></svg>
@@ -863,6 +880,13 @@
     <div id="calCorpo"></div>
   </div>
   <input type="file" id="calImportar" accept=".json,application/json" hidden>
+  <div class="cal-senha-fundo" id="gravFimFundo" role="alertdialog" aria-labelledby="gravFimTitulo">
+    <div class="cal-senha" style="width:min(520px,92vw);border-color:#6FCF7E">
+      <h3 id="gravFimTitulo"><svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="9" fill="#3C8A46"/><path d="M5.5 10.5 L8.5 13.5 L14.5 6.5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Gravação de 5 horas concluída</h3>
+      <div id="gravFimTxt" style="font-size:14px;line-height:1.5"></div>
+      <div class="cal-acoes"><button class="cal-btn big" id="gravFimOk">OK</button></div>
+    </div>
+  </div>
   <div class="cal-senha-fundo" id="calSenhaFundo" role="dialog" aria-labelledby="calSenhaTitulo">
     <div class="cal-senha">
       <h3 id="calSenhaTitulo"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="#E7B93C"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="#E7B93C" stroke-width="2" fill="none"/></svg>Acesso do fabricante</h3>
@@ -896,7 +920,7 @@
    O leitor procura 0xA5/0xA6, confere o checksum e, se falhar, descarta 1 byte e
    procura de novo (isso também ignora as mensagens de boot do ESP32). */
 const BAUD = 115200;
-const SYNC = 0xA5, SYNC_X100 = 0xA6, FRAME_LEN = 8;   // r40: 0xA6 = P em 0,01 mmHg
+const SYNC = 0xA5, SYNC_X100 = 0xA6, SYNC_TEMP = 0xAA, FRAME_LEN = 8;   // r40: 0xA6 = P em 0,01 mmHg · r44: 0xAA = temperatura
 const LIMITE_ALARME_MMHG  = 100;   // dispara acima disto (P1 ou P2)
 const LIMITE_REARME_MMHG  = 99;    // histerese para desligar
 const TIMEOUT_DADOS_MS    = 1000;  // sem quadro válido por 1 s -> "Sem dados"
@@ -1160,9 +1184,9 @@ const FILT_TIPOS = {
   kalman: {
     nome: 'Kalman',
     params: [
-      { k:'R', rot:'R (mmHg²)', min:0.00001, max:100, passo:0.0001, pad:0.01,
+      { k:'R', rot:'R (mmHg²)', min:0.00001, max:100, passo:0.000001, pad:0.0000496424,
         ajuda:'Variância do ruído da medida: o quanto a leitura "treme" com a pressão parada (desvio² ). Use o botão "Medir ruído" com a linha parada. Maior R = confia menos na leitura = mais liso.' },
-      { k:'Q', rot:'Q (mmHg²/amostra)', min:0.0000001, max:100, passo:0.00001, pad:0.0005,
+      { k:'Q', rot:'Q (mmHg²/amostra)', min:0.0000001, max:100, passo:0.0000001, pad:0.0000015,
         ajuda:'Quanto a pressão real pode mudar de uma amostra para a outra. Maior Q = segue mudanças mais rápido (menos atraso, menos liso). O que importa é a razão Q/R.' },
       { k:'nmed', rot:'N mediana antes (ímpar)', min:1, max:99, passo:2, pad:5,
         ajuda:'Mediana aplicada ANTES do Kalman, para tirar os trancos da válvula (o Kalman sozinho é puxado por cada pico). 1 = desligada. N = 5 a 50 Hz remove picos de até ~40 ms e soma (N−1)/2 amostras de atraso (40 ms).' },
@@ -1250,7 +1274,7 @@ function filtPadrao(tipo){
   for(const p of FILT_TIPOS[tipo].params) cfg[p.k] = p.pad;
   return cfg;
 }
-const filtros = { p1:new FiltroSinal(filtPadrao('nenhum')), p2:new FiltroSinal(filtPadrao('nenhum')), dp:new FiltroSinal(filtPadrao('nenhum')) };
+const filtros = { p1:new FiltroSinal(filtPadrao('kalman')), p2:new FiltroSinal(filtPadrao('kalman')), dp:new FiltroSinal(filtPadrao('kalman')) };   // r44: padrão = Kalman ajustado
 function filtValidar(cfg){
   if(!cfg || !FILT_TIPOS[cfg.tipo]) return null;
   const out = { tipo: cfg.tipo };
@@ -1369,7 +1393,7 @@ document.getElementById('filtCopiar').onclick = ()=>{
   filtSalvar(); filtAtualizarInfo();
 };
 document.getElementById('filtZerar').onclick = ()=>{
-  for(const s of ['p1','p2','dp']) filtros[s].definir(filtPadrao('nenhum'));
+  for(const s of ['p1','p2','dp']) filtros[s].definir(filtPadrao('kalman'));
   filtSalvar(); filtRenderParams();
 };
 document.getElementById('filtExport').onclick = ()=>{
@@ -1443,35 +1467,76 @@ function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
     Math.round(t - filtGravando.t0), filtNum(p1,2), filtNum(p2,2), filtNum(dp,3),
     filtNum(f1,3), filtNum(f2,3), filtNum(fdp,4),
     filtNum(filtVazaoMostrada,2), filtEstado.ent ? 1 : 0, filtEstado.sai ? 1 : 0, filtEstado.e1, filtEstado.e2,
-    filtNum(calUltimo.r1,2), filtNum(calUltimo.r2,2)
+    filtNum(calUltimo.r1,2), filtNum(calUltimo.r2,2),
+    filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t1 : NaN, 2), filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t2 : NaN, 2)
   ].join(';'));
+  gravChecar();
 }
 let filtVazaoMostrada = NaN;
 const filtEstado = { ent:false, sai:false, e1:'ok', e2:'ok' };
-document.getElementById('filtGravar').onclick = ()=>{
-  const btn = document.getElementById('filtGravar'), info = document.getElementById('filtGravando');
-  if(!filtGravando){
-    filtGravando = { linhas:[], t0:performance.now(), inicio:new Date() };
-    btn.textContent = 'Parar e salvar CSV';
-    const tick = setInterval(()=>{
-      if(!filtGravando){ clearInterval(tick); info.textContent = ''; return; }
-      info.textContent = `Gravando: ${filtGravando.linhas.length} linhas · ${((performance.now() - filtGravando.t0)/1000).toFixed(0)} s`;
-    }, 500);
-    return;
-  }
-  const g = filtGravando; filtGravando = null; btn.textContent = 'Gravar CSV';
+/* r44: gravação em partes de 1 h (um arquivo por hora), termina sozinha em 5 h com alarme */
+let GRAV_PARTE_MS = 60 * 60 * 1000;   // 1 hora por arquivo
+const GRAV_PARTES = 5;               // 5 arquivos = 5 horas
+let gravSessao = null;      // { parte, inicio:Date }
+function gravNovaParte(){ filtGravando = { linhas:[], t0:performance.now(), inicio:new Date() }; }
+function gravSalvar(g, parte){
   const cab = [
-    `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')}`,
+    `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')} · parte ${parte} de até ${GRAV_PARTES} (sessão iniciada em ${gravSessao ? gravSessao.inicio.toLocaleString('pt-BR') : g.inicio.toLocaleString('pt-BR')})`,
     `# Filtros: ` + ['p1','p2','dp'].map(s => FILT_SINAIS[s] + '=' + JSON.stringify(filtros[s].cfg)).join(' | '),
-    `# Calibração (r41): G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa`,
-    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao'
+    `# Calibração: G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa; T_* = temperatura do SP160 (°C)`,
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C'
   ];
   const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
   const d = g.inicio, z = n => String(n).padStart(2,'0');
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-  a.download = `gravacao_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}.csv`;
-  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+  a.download = `gravacao_${d.getFullYear()}${z(d.getMonth()+1)}${z(d.getDate())}_${z(d.getHours())}${z(d.getMinutes())}${z(d.getSeconds())}_parte${parte}.csv`;
+  a.click(); setTimeout(()=>URL.revokeObjectURL(a.href), 4000);
+}
+function gravFinalizar(completa){
+  const btn = document.getElementById('filtGravar');
+  const partes = gravSessao ? gravSessao.parte : 0;
+  filtGravando = null; gravSessao = null; btn.textContent = 'Gravar CSV (partes de 1 h, até 5 h)';
+  if(completa) gravAlarme(partes);
+}
+function gravChecar(){
+  if(!filtGravando || !gravSessao) return;
+  if(performance.now() - filtGravando.t0 < GRAV_PARTE_MS) return;
+  const g = filtGravando, parte = gravSessao.parte;
+  if(parte >= GRAV_PARTES){ gravSalvar(g, parte); gravFinalizar(true); return; }
+  gravNovaParte(); gravSessao.parte++;
+  gravSalvar(g, parte);
+}
+document.getElementById('filtGravar').onclick = ()=>{
+  const btn = document.getElementById('filtGravar'), info = document.getElementById('filtGravando');
+  if(!filtGravando){
+    gravSessao = { parte:1, inicio:new Date() };
+    gravNovaParte();
+    btn.textContent = 'Parar e salvar CSV';
+    const tick = setInterval(()=>{
+      gravChecar();                                    // também troca de parte sem dados chegando (placa desligada)
+      if(!filtGravando || !gravSessao){ clearInterval(tick); info.textContent = ''; return; }
+      const fmtT = ms => { const s = Math.floor(ms/1000); return Math.floor(s/3600) + ':' + String(Math.floor(s/60)%60).padStart(2,'0') + ':' + String(s%60).padStart(2,'0'); };
+      const total = performance.now() - filtGravando.t0 + (gravSessao.parte - 1) * GRAV_PARTE_MS;
+      info.textContent = `Gravando parte ${gravSessao.parte} de ${GRAV_PARTES}: ${filtGravando.linhas.length} linhas · ${fmtT(performance.now() - filtGravando.t0)} desta parte · total ${fmtT(total)} de 5:00:00`;
+    }, 500);
+    return;
+  }
+  const g = filtGravando, parte = gravSessao ? gravSessao.parte : 1;
+  gravSalvar(g, parte);
+  gravFinalizar(false);
 };
+document.getElementById('filtGravar').textContent = 'Gravar CSV (partes de 1 h, até 5 h)';
+
+/* alarme de fim da gravação: fica na tela e apita até confirmar */
+let gravAlarmeTimer = null;
+function gravAlarme(partes){
+  const f = document.getElementById('gravFimFundo');
+  document.getElementById('gravFimTxt').textContent = `${partes} arquivo${partes > 1 ? 's' : ''} de 1 hora salvo${partes > 1 ? 's' : ''} na pasta de downloads (gravacao_..._parte1 a parte${partes}).`;
+  f.classList.add('visivel');
+  const bip = ()=>{ if(typeof tom === 'function'){ tom(1500, 0.18); setTimeout(()=>tom(1500, 0.18), 260); setTimeout(()=>tom(1900, 0.3), 520); } };
+  bip(); clearInterval(gravAlarmeTimer); gravAlarmeTimer = setInterval(bip, 3000);
+}
+document.getElementById('gravFimOk').onclick = ()=>{ clearInterval(gravAlarmeTimer); gravAlarmeTimer = null; document.getElementById('gravFimFundo').classList.remove('visivel'); };
 filtRenderParams();
 
 /* ============ Autoteste da faixa do SP160 (r35) ============ */
@@ -1537,13 +1602,20 @@ function plausivel(r1, r2, rv){
 function processarBytes(bytes){
   for(const b of bytes) rxBuf.push(b);
   while(rxBuf.length >= FRAME_LEN){
-    if(rxBuf[0] !== SYNC && rxBuf[0] !== SYNC_X100){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
+    if(rxBuf[0] !== SYNC && rxBuf[0] !== SYNC_X100 && rxBuf[0] !== SYNC_TEMP){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
     let cs = 0;
     for(let i=1;i<=6;i++) cs ^= rxBuf[i];
     if(cs !== rxBuf[7]){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }   // checksum errado: ressincroniza
     const dv = new DataView(new Uint8Array(rxBuf.slice(0, FRAME_LEN)).buffer);
     const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
     const rv = dv.getUint16(5,true);
+    if(rxBuf[0] === SYNC_TEMP){                                        // r44: temperatura dos SP160 (1 por segundo)
+      const okT = t => (t >= -4000 && t <= 12500) || t === 0x7FFF;
+      if(!okT(r1) || !okT(r2) || rv !== 0){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
+      rxBuf.splice(0, FRAME_LEN);
+      onTemperatura(r1 === 0x7FFF ? NaN : r1/100, r2 === 0x7FFF ? NaN : r2/100);
+      continue;
+    }
     const escala = rxBuf[0] === SYNC_X100 ? 100 : 10;   // r40
     escalaUltima = escala;
     if(!plausivel(r1, r2, rv) || (escala === 100 && (rv & 0x2000))){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
@@ -1557,6 +1629,24 @@ function processarBytes(bytes){
     onQuadro(decodPressao(r1, escala), decodPressao(r2, escala), (rv & 0x1FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
 }
+
+/* r44: temperatura dos sensores (quadro 0xAA, 1 por segundo) */
+const tempSens = { t1:NaN, t2:NaN, t:0 };
+function onTemperatura(t1, t2){
+  tempSens.t1 = t1; tempSens.t2 = t2; tempSens.t = performance.now();
+  tempMostrar();
+}
+function tempMostrar(){
+  const velho = performance.now() - tempSens.t > 5000;
+  [['tempP1', tempSens.t1], ['tempP2', tempSens.t2]].forEach(([id, v]) => {
+    const el = document.getElementById(id); if(!el) return;
+    const ok = !velho && Number.isFinite(v);
+    el.hidden = !tempSens.t;
+    el.querySelector('b').textContent = ok ? v.toFixed(1).replace('.', ',') : '--';
+    el.classList.toggle('velho', !ok);
+  });
+}
+setInterval(tempMostrar, 1000);
 
 /* códigos no lugar de P1/P2 */
 const COD_SEM_LEITURA = 0x7FFF, COD_ZERANDO = 0x7FFE, COD_FALHA_ZERO = 0x7FFD;
@@ -2013,7 +2103,6 @@ function ventAtualizarEstado(){
     est.textContent = 'CALIBRAÇÃO NECESSÁRIA (' + nomeMetodo + ') — ' + feitos + ' de ' + nom.length + ' pontos';
     est.className = 'vent-estado pend';
     det.classList.add('pendente');
-    det.open = true;
   }
 }
 
@@ -2458,7 +2547,7 @@ const CAL = {
   ZERO_MAX: 0.30,           // |P| para considerar a linha sem pressão
   ZERO_DERIVA_MAX: 0.05,    // zero final - inicial
   RES_MAX: 0.10,            // resíduo máximo por ponto
-  HIST_MAX: 0.10,           // subida x descida no mesmo alvo
+  HIST_MAX: 0.30,           // r44: subida x descida no mesmo alvo (histerese típica do SP160 ~0,15 mmHg)
   INTERC_MAX: 0.10,         // intercepto da reta livre
   G_MIN: 0.90, G_MAX: 1.10,
   ETAPA1_VALIDADE_MS: 30 * 60 * 1000,
