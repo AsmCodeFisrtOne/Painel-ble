@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r41
+  Rev: r42
   Changelog:
+    r42 - Coleta: botão Voltar em cada passo (refaz o passo anterior do zero e
+          descarta o que ele gravou; nos patamares vira "Refazer o último ponto").
+          Sem voltar no resultado. "Refazer" por etapa (card e aba de coleta):
+          o valor atual só é trocado quando a nova coleta for aplicada.
+          Gráfico ao vivo P1/P2 (10 s) na coleta e "Zoom no ruído" no gráfico
+          dos filtros: escala automática a partir de 0,06 mmHg (antes 0,5).
+          Desfazer calibração agora zera TODAS as etapas, inclusive a 1 (zero).
     r41 - CALIBRAÇÃO DAS PRESSÕES (card no painel + aba "Coleta de calibração",
           com senha do fabricante). Corrige a medida antes do alarme, da vazão,
           do CSV e dos filtros: P1 = G1·(P1 − z1), P2 = G1·G2·(P2 − z2).
@@ -737,6 +744,7 @@
           <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
           <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
           <span id="filtJanela">últimos 10 s</span>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" id="filtZoom" checked> Zoom no ruído (escala automática a partir de 0,06 mmHg)</label>
         </div>
         <canvas id="filtChart" width="1000" height="260" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
       </div>
@@ -1357,6 +1365,8 @@ document.getElementById('filtImport').onchange = ev=>{
 
 /* ---- gráfico bruto x filtrado ---- */
 const filtCanvas = document.getElementById('filtChart');
+const FILT_SPAN_MIN_RUIDO = 0.06;   // r42: escala mínima com zoom no ruído (mmHg)
+let filtZoomRuido = true;
 function filtDesenhar(){
   const det = document.getElementById('filtDetails');
   if(!det.open) return;
@@ -1369,7 +1379,8 @@ function filtDesenhar(){
   const h = filtHist[filtAba], t1 = performance.now(), t0 = t1 - FILT_JANELA_MS;
   const vals = []; for(const e of h){ if(Number.isFinite(e.b)) vals.push(e.b); if(Number.isFinite(e.f)) vals.push(e.f); }
   let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
-  if(hi - lo < 0.5){ const c = (hi + lo) / 2; lo = c - 0.25; hi = c + 0.25; }
+  const spanMin = filtZoomRuido ? FILT_SPAN_MIN_RUIDO : 0.5;   // r42: zoom no ruído
+  if(hi - lo < spanMin){ const c = (hi + lo) / 2; lo = c - spanMin/2; hi = c + spanMin/2; }
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
   const X = t => ml + (t - t0) / FILT_JANELA_MS * (W - ml - mr);
   const Y = v => mt + (hi - v) / (hi - lo) * (H - mt - mb);
@@ -1377,7 +1388,7 @@ function filtDesenhar(){
   const passo = passoRedondo((hi - lo) / 5);
   for(let v = Math.ceil(lo / passo) * passo; v <= hi; v += passo){
     const y = Y(v); ctx.beginPath(); ctx.moveTo(ml, y); ctx.lineTo(W - mr, y); ctx.stroke();
-    ctx.fillText(v.toFixed(passo < 0.1 ? 2 : passo < 1 ? 1 : 0).replace('.', ','), 4*dpr, y + 4*dpr);
+    ctx.fillText(v.toFixed(passo < 0.01 ? 3 : passo < 0.1 ? 2 : passo < 1 ? 1 : 0).replace('.', ','), 4*dpr, y + 4*dpr);
   }
   for(let s = 0; s <= 10; s += 2){ const x = X(t0 + s * 1000); ctx.fillText((s - 10) + ' s', x - 12*dpr, H - 6*dpr); }
   const linha = (campo, cor, larg) => {
@@ -1394,6 +1405,7 @@ function filtDesenhar(){
   ctx.fillStyle = '#F5F5F0'; ctx.fillText(FILT_SINAIS[filtAba] + ' (mmHg)', ml + 6*dpr, mt + 14*dpr);
 }
 setInterval(()=>{ filtDesenhar(); if(document.getElementById('filtDetails').open) filtAtualizarInfo(); }, 100);
+document.getElementById('filtZoom').onchange = e => { filtZoomRuido = e.target.checked; };
 
 /* ---- gravação CSV ---- */
 let filtGravando = null;   // { linhas:[], t0 }
@@ -2438,6 +2450,7 @@ let calVista = 'painel';
 let calAmostras = [];       // {t, p1, p2} brutos (sem calibração)
 let calUltimo = { r1:NaN, r2:NaN, e1:'ok', e2:'ok', t:0 };
 let escalaUltima = 0;       // 10 ou 100 (escala do último quadro)
+let calGrafBuf = [];        // r42: últimos 10 s para o gráfico da coleta
 
 /* ---------- funções puras ---------- */
 function calEstat(arr){          // arr: [{t, v}] -> {n, media, desvio, incl (por s)}
@@ -2495,6 +2508,8 @@ function calQuadro(r1, r2, e1, e2){
   if(e1 === 'zerando' || e2 === 'zerando'){ if(calSessao.zero){ calSessao.zero = null; calCardRender(); } }
   if(Number.isFinite(r1) && Number.isFinite(r2)){
     calAmostras.push({ t, p1:r1, p2:r2 });
+    calGrafBuf.push({ t, p1:r1, p2:r2 });
+    while(calGrafBuf.length && t - calGrafBuf[0].t > 10000) calGrafBuf.shift();
     while(calAmostras.length && t - calAmostras[0].t > CAL.SEGURAR_MS + 1000) calAmostras.shift();
   }
   if(calCol) calPasso(t);
@@ -2726,6 +2741,9 @@ function calAgoraHtml(tipo, ic, rot, tx, sub, botao){
   return '<div class="cal-agora ' + tipo + '">' + ic + '<div><div class="rot">' + rot + '</div><div class="tx">' + tx + '</div><div class="sub">' + sub + '</div></div>' +
          (botao || '<div></div>') + '</div>';
 }
+const CAL_GRAF = '<div style="margin-top:12px"><div class="cal-legenda" style="margin:0 0 4px"><span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2"/></svg>P1</span>' +
+  '<span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#00a888" stroke-width="2"/></svg>P2</span><span>sem calibração · últimos 10 s · escala automática (zoom no ruído)</span></div>' +
+  '<canvas id="calGraf" style="width:100%;height:180px;display:block;background:rgba(0,0,0,0.18);border-radius:10px"></canvas></div>';
 const CAL_VIVO = '<div class="cal-vivo"><div class="m"><span>P1 (sem calibração)</span><b id="calV1">--</b><i>mmHg</i></div>' +
                  '<div class="m"><span>P2 (sem calibração)</span><b id="calV2">--</b><i>mmHg</i></div>' +
                  '<div class="m"><span>Diferença P2 − P1</span><b id="calVd">--</b><i>mmHg</i></div></div>';
@@ -2739,9 +2757,9 @@ function calCritHtml(alvoTxt){
 function calSegurarBloco(alvoTxt){
   return '<div class="cal-g2"><div>' + CAL_VIVO +
     '<div style="display:flex;justify-content:space-between;font-size:13.5px;margin-top:14px"><b style="color:#F5F5F0" id="calSegTxt">--</b><span style="color:#BFD8E2">grava sozinho ao completar (bip)</span></div>' +
-    '<div class="cal-barra"><div id="calSegBarra" style="width:0%"></div></div></div><div>' + calCritHtml(alvoTxt) + '</div></div>';
+    '<div class="cal-barra"><div id="calSegBarra" style="width:0%"></div></div>' + CAL_GRAF + '</div><div>' + calCritHtml(alvoTxt) + '</div></div>';
 }
-const CAL_CANCELAR = '<div class="cal-acoes"><button class="cal-btn perigo" data-acao="cancelar">Cancelar coleta</button>' +
+const CAL_CANCELAR = '<div class="cal-acoes"><span id="calVoltarSlot"></span><button class="cal-btn perigo" data-acao="cancelar">Cancelar coleta</button>' +
   '<span class="cal-nota" style="margin:0">Se uma condição cair (desconexão, pressostato, alarme, zeragem da placa), a coleta pausa; pausada por mais de 30 s, é descartada.</span></div>';
 
 /* gráfico de erro por pressão (SVG) */
@@ -2800,8 +2818,11 @@ function calColRender(forcar){
     } else {
       ag += calAgoraHtml('ok', CI.okG, 'TUDO FEITO', 'Calibração completa', 'Todas as etapas aplicadas.', '');
     }
+    const refazer = [1, 2].filter(n => calEtapaFeita(n) && n !== prox);
+    corpo.innerHTML = refazer.length ? '<div class="cal-cx"><h3>Refazer uma etapa já feita</h3><div class="cal-txt">Refazer não apaga o valor atual: ele só é trocado quando a nova coleta for aprovada e aplicada. ' +
+      'Ao aplicar uma nova equalização (etapa 2), as etapas 3 e 4 e a calibração da vazão precisam ser refeitas.</div><div class="cal-acoes">' +
+      refazer.map(n => '<button class="cal-btn sec" data-acao="refazer" data-etapa="' + n + '">Refazer ' + n + '. ' + CAL_ETAPAS[n-1] + '</button>').join('') + '</div></div>' : '';
     agora.innerHTML = ag;
-    corpo.innerHTML = '';
     return;
   }
 
@@ -2812,7 +2833,7 @@ function calColRender(forcar){
 
   if(c.pausadoEm){
     ag = calAgoraHtml('pausa', CI.pausa, rot + ' · PAUSADA', 'Coleta pausada', '<span id="calPausaTxt"></span>', '');
-    cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+    cp = '<div class="cal-cx">' + CAL_VIVO + CAL_GRAF + CAL_CANCELAR + '</div>';
   } else if(c.passo === 0){
     ag = calAgoraHtml('', CI.medir, rot, 'Conferir as condições',
       'Tudo verde para começar. ' + (c.etapa === 2 ? 'A etapa 1 (zero e ruído) precisa estar válida.' : ''),
@@ -2823,7 +2844,7 @@ function calColRender(forcar){
       ag = calAgoraHtml('', CI.aberta, rot, 'Deixe a linha sem pressão e sem fluxo',
         'Válvula de escape aberta (ou linha aliviada para a atmosfera) e nenhum gás passando. Os dois sensores devem ler perto de 0. Depois clique em Feito.',
         '<button class="cal-btn big" data-acao="feito">Feito</button>');
-      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_GRAF + CAL_CANCELAR + '</div>';
     } else if(c.passo === 2){
       ag = '<div id="calAgoraVivo"></div>';
       cp = '<div class="cal-cx">' + calSegurarBloco('Linha sem pressão (|P1| e |P2| até ' + fmt(CAL.ZERO_MAX,2) + ')') + CAL_CANCELAR + '</div>';
@@ -2831,7 +2852,7 @@ function calColRender(forcar){
       ag = calAgoraHtml('ok', CI.okG, rot, 'Zero e ruído aprovados',
         'Zero P1 <b>' + fmt(c.zero.z1,2) + '</b> · P2 <b>' + fmt(c.zero.z2,2) + '</b> mmHg · oscilação ' + fmt(c.zero.ruido,3) + ' mmHg. Concluir aplica este ajuste fino do zero no painel.',
         '<button class="cal-btn big" data-acao="concluir1">Concluir</button>');
-      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_GRAF + CAL_CANCELAR + '</div>';
     }
   } else if(c.etapa === 2){
     if(c.passo === 1){
@@ -2842,7 +2863,7 @@ function calColRender(forcar){
         'Sem saída não há fluxo, e a pressão no estrangulamento do Venturi fica igual à da entrada: P1 e P2 medem a mesma pressão. ' +
         'Confira também que <b>não há válvula fechada entre a seringa e os dois sensores</b>. Depois clique em Feito.',
         '<button class="cal-btn big" data-acao="feito">Feito</button>');
-      cp = '<div class="cal-cx">' + CAL_VIVO + '<div class="cal-nota">A vedação é conferida em cada patamar: pressão caindo = vazamento, e o ponto não é gravado.</div>' + CAL_CANCELAR + '</div>';
+      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_GRAF + '<div class="cal-nota">A vedação é conferida em cada patamar: pressão caindo = vazamento, e o ponto não é gravado.</div>' + CAL_CANCELAR + '</div>';
     } else if(c.passo === 3){
       const trilha = '<div class="cal-trilha">' + CAL.PATAMARES.map(([a,d],i)=>{
         const cls = i < c.patamar ? 'ok' : i === c.patamar ? 'at' : 'bl';
@@ -2879,7 +2900,42 @@ function calColRender(forcar){
     }
   }
   agora.innerHTML = ag; corpo.innerHTML = cp;
+  const slot = document.getElementById('calVoltarSlot');
+  if(slot){
+    const v = calVoltarInfo(c);
+    slot.innerHTML = v ? '<button class="cal-btn sec" data-acao="voltar">' + v.rot + '</button>' : '';
+  }
   calColAtualizar();
+}
+/* r42: Voltar refaz o passo anterior do zero (descarta o que ele gravou e tudo depois).
+   Nos patamares, refaz o último ponto. No resultado não há voltar (Aplicar / Recomeçar / Sair). */
+function calVoltarInfo(c){
+  if(!c || c.passo === 0 || c.pausadoEm) return null;
+  const ultimo = CAL_PASSOS[c.etapa].length - 1;
+  if(c.etapa === 2 && c.passo === ultimo) return null;
+  const sinal = '<svg viewBox="0 0 14 14" style="width:12px;height:12px;margin-right:6px;vertical-align:-1px"><path d="M9 2 L4 7 L9 12" stroke="currentColor" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+  if(c.etapa === 2 && c.passo === 3 && c.patamar > 0) return { rot: sinal + 'Refazer o último ponto (' + CAL.PATAMARES[c.patamar-1][0] + ' ' + CAL.PATAMARES[c.patamar-1][1] + ')', perde:'o ponto de ' + CAL.PATAMARES[c.patamar-1][0] + ' mmHg' };
+  if(c.etapa === 2 && c.passo === 4) return { rot: sinal + 'Refazer o último ponto (5 ↓)', perde:'o ponto de 5 mmHg (descida)' };
+  const anterior = CAL_PASSOS[c.etapa][c.passo - 1][0];
+  let perde = null;
+  if(c.etapa === 2 && c.passo === 2) perde = 'o zero inicial';
+  if(c.etapa === 2 && c.passo === 3 && c.patamar === 0) perde = null;
+  if(c.etapa === 1 && c.passo === 3) perde = 'a medição do zero';
+  return { rot: sinal + 'Voltar: ' + anterior, perde };
+}
+function calVoltar(){
+  const c = calCol, v = calVoltarInfo(c); if(!v) return;
+  if(v.perde && !confirm('Voltar e refazer? Será descartado: ' + v.perde + '.')) return;
+  if(c.etapa === 2 && c.passo === 3 && c.patamar > 0){ c.pts.pop(); c.patamar--; }
+  else if(c.etapa === 2 && c.passo === 4){ c.pts.pop(); c.patamar = CAL.PATAMARES.length - 1; c.passo = 3; }
+  else {
+    c.passo--;
+    if(c.etapa === 2 && c.passo === 1) c.z0 = null;
+    if(c.etapa === 1 && c.passo === 2) c.zero = null;
+    if(c.etapa === 1 && c.passo === 1) c.zero = null;
+  }
+  c.estavelDesde = 0; calAmostras = [];
+  calColRender(true);
 }
 document.getElementById('vistaColeta').addEventListener('click', e=>{
   const b = e.target.closest('[data-acao]'); if(!b || b.disabled) return;
@@ -2890,6 +2946,8 @@ document.getElementById('vistaColeta').addEventListener('click', e=>{
     if(calCondicoes().every(x => x[1]) && (c.etapa !== 2 || calEtapa1Valida())){ c.passo = 1; calAmostras = []; calColRender(true); }
   }
   else if(a === 'feito' && c){ c.passo++; c.estavelDesde = 0; calAmostras = []; calColRender(true); }
+  else if(a === 'voltar') calVoltar();
+  else if(a === 'refazer'){ calMsgFinal = null; calIniciar(+b.dataset.etapa); }
   else if(a === 'concluir1') calConcluirEtapa1();
   else if(a === 'aplicar') calAplicarG2();
   else if(a === 'recomecar' && c){ const et = c.etapa; calIniciar(et); }
@@ -2928,7 +2986,7 @@ function calColAtualizar(){
         const v = document.getElementById('calCv' + k); if(v) v.className = (ok || enchendo) ? '' : 'r'; });
     }
     const seg = c.estavelDesde ? Math.min(CAL.SEGURAR_MS, performance.now() - c.estavelDesde) : 0;
-    set('calCvT', fmt(seg/1000, 1) + ' s'); ic('calCiT', seg >= CAL.SEGURAR_MS, !seg);
+    set('calCvT', fmt(seg/1000, 1) + ' s'); ic('calCiT', true, seg < CAL.SEGURAR_MS);   // tempo: espera até completar (nunca vermelho)
     set('calSegTxt', (seg ? 'Segurando: ' : 'Aguardando: ') + fmt(seg/1000,1) + ' s de ' + fmt(CAL.SEGURAR_MS/1000,1) + ' s');
     const b = document.getElementById('calSegBarra'); if(b) b.style.width = (100 * seg / CAL.SEGURAR_MS) + '%';
   }
@@ -2968,9 +3026,35 @@ function calColAtualizar(){
     if(agv.dataset.h !== html){ agv.innerHTML = html; agv.dataset.h = html; }
   }
 }
+function calGrafDesenhar(){
+  const cv = document.getElementById('calGraf'); if(!cv) return;
+  const dpr = window.devicePixelRatio || 1;
+  const W = Math.max(200, Math.round(cv.clientWidth * dpr)), H = Math.round(180 * dpr);
+  if(cv.width !== W || cv.height !== H){ cv.width = W; cv.height = H; }
+  const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, W, H);
+  const ml = 52*dpr, mr = 10*dpr, mt = 10*dpr, mb = 22*dpr, t1 = performance.now(), t0 = t1 - 10000;
+  const b = calGrafBuf.filter(a => a.t >= t0);
+  if(b.length < 2) return;
+  let lo = Infinity, hi = -Infinity; b.forEach(a => { lo = Math.min(lo, a.p1, a.p2); hi = Math.max(hi, a.p1, a.p2); });
+  if(hi - lo < FILT_SPAN_MIN_RUIDO){ const c = (hi + lo) / 2; lo = c - FILT_SPAN_MIN_RUIDO/2; hi = c + FILT_SPAN_MIN_RUIDO/2; }
+  const pad = (hi - lo) * 0.1; lo -= pad; hi += pad;
+  const X = t => ml + (t - t0) / 10000 * (W - ml - mr), Y = v => mt + (hi - v) / (hi - lo) * (H - mt - mb);
+  ctx.font = (11*dpr) + 'px sans-serif'; ctx.fillStyle = '#BFD8E2'; ctx.strokeStyle = 'rgba(255,255,255,0.12)'; ctx.lineWidth = dpr;
+  const passo = passoRedondo((hi - lo) / 4);
+  for(let v = Math.ceil(lo / passo) * passo; v <= hi; v += passo){
+    const y = Y(v); ctx.beginPath(); ctx.moveTo(ml, y); ctx.lineTo(W - mr, y); ctx.stroke();
+    ctx.fillText(v.toFixed(passo < 0.01 ? 3 : passo < 0.1 ? 2 : passo < 1 ? 1 : 0).replace('.', ','), 4*dpr, y + 4*dpr);
+  }
+  for(let s = 0; s <= 10; s += 2) ctx.fillText((s - 10) + ' s', X(t0 + s*1000) - 10*dpr, H - 5*dpr);
+  [['p1', '#e76624'], ['p2', '#00a888']].forEach(([k, cor]) => {
+    ctx.strokeStyle = cor; ctx.lineWidth = 2*dpr; ctx.beginPath();
+    b.forEach((a, i) => { const x = X(a.t), y = Y(a[k]); if(i) ctx.lineTo(x, y); else ctx.moveTo(x, y); });
+    ctx.stroke();
+  });
+}
 setInterval(()=>{
   if(calCol && performance.now() - calUltimo.t > 300) calPasso(performance.now());   // sem quadros: pausa e descarte também andam
-  if(calVista === 'coleta'){ calColRender(false); calColAtualizar(); }
+  if(calVista === 'coleta'){ calColRender(false); calColAtualizar(); calGrafDesenhar(); }
 }, 200);
 
 /* ---------- abas ---------- */
@@ -3004,13 +3088,13 @@ function calCardRender(){
     '<div class="cal-txt">A calibração <b>corrige a medida</b>: vale para o alarme, a vazão, o CSV e os manômetros. As etapas acendem uma depois da outra; a próxima só libera quando a anterior for aprovada e aplicada. A calibração da vazão (Venturi) vem <b>depois</b> da etapa 2.</div>' + ventAviso +
     '<div class="cal-vals">' +
       '<div class="v"><div class="k">Equalização P1 e P2</div>' + (cal.g2Info
-          ? '<div class="n ok">G2 ' + fmt(cal.g2,4) + '</div>Feita em ' + dt(cal.g2Info.data) + '. Maior erro ' + fmt(cal.g2Info.resMax,3) + ' mmHg.'
+          ? '<div class="n ok">G2 ' + fmt(cal.g2,4) + '</div>Feita em ' + dt(cal.g2Info.data) + '. Maior erro ' + fmt(cal.g2Info.resMax,3) + ' mmHg. <a href="#" class="cal-refazer" data-etapa="2" style="color:#E7B93C">Refazer</a>'
           : '<div class="n pend">não feita</div>') + ' Faz o P2 ler igual ao P1 com a mesma pressão; é o que deixa a vazão certa. Não precisa de referência.</div>' +
       '<div class="v"><div class="k">Ganho contra a referência</div>' + (cal.g1Info
           ? '<div class="n ok">G1 ' + fmt(cal.g1,4) + '</div>Feito em ' + dt(cal.g1Info.data) + '.'
           : '<div class="n ' + (calG2Aplicado() ? 'pend' : 'bloq') + '">' + (calG2Aplicado() ? 'não feito' : 'bloqueado') + '</div>') + ' Corrige P1 e P2 juntos para bater com um manômetro calibrado (com certificado).</div>' +
       '<div class="v"><div class="k">Ajuste fino do zero (painel)</div>' + (z && calEtapa1Valida()
-          ? '<div class="n ok">' + fmt(z.z1,2) + ' / ' + fmt(z.z2,2) + '</div>P1 / P2 em mmHg, medido nesta conexão.'
+          ? '<div class="n ok">' + fmt(z.z1,2) + ' / ' + fmt(z.z2,2) + '</div>P1 / P2 em mmHg, medido nesta conexão. <a href="#" class="cal-refazer" data-etapa="1" style="color:#E7B93C">Refazer</a>'
           : '<div class="n pend">' + (z ? fmt(z.z1,2) + ' / ' + fmt(z.z2,2) : 'não medido') + '</div>') + ' Correção pequena por cima do zero da placa, feita na etapa 1.</div>' +
     '</div>' +
     '<div class="cal-acoes">' + (prox ? '<button class="cal-btn big" id="calContinuar">Continuar: ' + prox + '. ' + CAL_ETAPAS[prox-1] + '</button>' : '') +
@@ -3028,11 +3112,21 @@ function calCardRender(){
   const on = (id, fn) => { const e = document.getElementById(id); if(e) e.onclick = fn; };
   on('calContinuar', ()=> calComSenha(()=>{ calVistaIr('coleta'); }));
   on('calRelatorio', calRelatorio);
+  document.querySelectorAll('#calCardCorpo .cal-refazer').forEach(a => a.onclick = e => {
+    e.preventDefault();
+    const n = +a.dataset.etapa;
+    calComSenha(()=>{
+      if(n === 2 && !confirm('Refazer a equalização P1/P2?\n\nO G2 atual continua valendo até a nova coleta ser aprovada e aplicada. Ao aplicar, as etapas 3 e 4 e a calibração da vazão terão que ser refeitas.')) return;
+      calMsgFinal = null; calVistaIr('coleta'); calIniciar(n);
+    });
+  });
   on('calExportar', calExportar);
   on('calImportarBtn', ()=> calComSenha(()=>document.getElementById('calImportar').click()));
   on('calDesfazer', ()=> calComSenha(()=>{
-    if(!confirm('Desfazer toda a calibração (G1 e G2 voltam a 1,0000)?\nA calibração da vazão terá que ser refeita.')) return;
+    if(!confirm('Desfazer toda a calibração?\n\nTodas as etapas voltam ao início: o ajuste fino do zero é apagado e G1 e G2 voltam a 1,0000.\nA calibração da vazão terá que ser refeita.')) return;
     cal = { versao:1, g1:1, g2:1, g1Info:null, g2Info:null, verifInfo:null, placa:cal.placa };
+    calSessao.zero = null;            // r42: a etapa 1 também volta ao início
+    calCol = null; calMsgFinal = null;
     calSalvar(); calCardRender(); if(typeof ventRenderTudo === 'function') ventRenderTudo();
   }));
   on('calPlaca', (e)=>{ e.preventDefault(); calComSenha(()=>{
