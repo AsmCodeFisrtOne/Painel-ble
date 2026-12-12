@@ -1,8 +1,27 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r40
+  Rev: r41
   Changelog:
+    r41 - CALIBRAÇÃO DAS PRESSÕES (card no painel + aba "Coleta de calibração",
+          com senha do fabricante). Corrige a medida antes do alarme, da vazão,
+          do CSV e dos filtros: P1 = G1·(P1 − z1), P2 = G1·G2·(P2 − z2).
+          Etapas em sequência (a próxima só libera com a anterior aplicada):
+            1 Zero e ruído (ajuste fino do zero; vale até desconectar, a placa
+              zerar de novo ou 30 min);
+            2 Equalizar P1 e P2 (saída tampada, sem fluxo: P1 = P2 de verdade;
+              9 patamares 5-60-5 mmHg gravados só com 5 s de pressão parada;
+              zero final, resíduo, histerese, intercepto e faixa do G2 para
+              aprovar; gráfico de erro; aplicar com confirmação);
+            3 Ganho contra a referência e 4 Verificação: estrutura pronta,
+              coleta na próxima revisão.
+          Coleta passo a passo: as etapas e os passos acendem em sequência,
+          quadro "AGORA" com a ação e o motivo quando o tempo recomeça
+          (vazamento, oscilação, fora do alvo), bip a cada ponto, pausa se cair
+          uma condição e descarte com 30 s pausada.
+          A calibração da vazão (Venturi) só libera depois da etapa 2 e avisa
+          se o G2 mudou depois. CSV ganha P1/P2 sem calibração.
+          Exportar relatório (CSV), exportar/importar calibração (JSON).
     r40 - Aceita o quadro 0xA6 (G491 r28): P1/P2 em 0,01 mmHg. O 0xA5 (0,1 mmHg)
           continua aceito (autoteste, simulado, firmware antigo). A escala vem
           do quadro, então qualquer combinação de versões mostra o valor certo.
@@ -485,6 +504,106 @@
     padding:8px 20px 28px; line-height:1.6;
   }
   .footer-note code{ color:#F5F5F0; }
+
+  /* ===== r41: calibração das pressões ===== */
+  #vistaPainel[hidden], .cal-vista[hidden]{ display:none !important; }
+  .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
+  .cal-abas button{ background:none; border:none; border-bottom:3px solid transparent; padding:10px 18px; color:#BFD8E2; font-weight:700; font-size:13.5px; cursor:pointer; }
+  .cal-abas button.at{ color:#F5F5F0; border-color:#E7B93C; }
+  .cal-abas button svg{ width:12px; height:12px; margin-left:6px; vertical-align:-1px; }
+  .cal-card > details{ background:var(--panel); border:1px solid rgba(255,255,255,0.12); border-radius:12px; padding:14px 20px; color:#DCE8EC; }
+  .cal-card > details.pendente{ border:2px solid var(--yellow); }
+  .cal-card summary{ cursor:pointer; list-style:none; display:flex; align-items:center; justify-content:space-between; gap:12px; color:#F5F5F0; font-weight:700; font-size:15px; }
+  .cal-card summary::-webkit-details-marker{ display:none; }
+  .cal-card summary .seta{ width:14px; height:14px; transition:transform .2s; flex:none; }
+  .cal-card details[open] summary .seta{ transform:rotate(90deg); }
+  .cal-txt{ font-size:13px; line-height:1.55; margin:6px 0; }
+  .cal-txt b{ color:#F5F5F0; }
+  .cal-vals{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; margin:12px 0; }
+  .cal-vals .v{ background:rgba(0,0,0,0.18); border-radius:10px; padding:10px 12px; font-size:12.5px; line-height:1.45; }
+  .cal-vals .k{ font-weight:700; color:#F5F5F0; font-size:13px; }
+  .cal-vals .n{ font-family:monospace; font-size:20px; color:#F5F5F0; margin:4px 0; }
+  .cal-vals .n.pend{ color:#E7B93C; } .cal-vals .n.bloq{ color:#BFD8E2; } .cal-vals .n.ok{ color:#9BE3A5; }
+  @media (max-width:1300px){ .cal-vals{ grid-template-columns:1fr; } }
+  .cal-macro{ display:flex; align-items:center; margin:12px 0; flex-wrap:nowrap; }
+  .cal-macro .e{ display:flex; align-items:center; gap:8px; padding:8px 14px; border-radius:20px; font-size:13px; font-weight:700; color:#BFD8E2; background:rgba(255,255,255,0.05); white-space:nowrap; }
+  .cal-macro .e svg{ width:18px; height:18px; flex:none; }
+  .cal-macro .e.ok{ color:#9BE3A5; background:rgba(111,207,126,0.12); }
+  .cal-macro .e.at{ color:#0A1B22; background:#E7B93C; }
+  .cal-macro .e.bl{ opacity:.55; }
+  .cal-macro .lig{ flex:1; height:2px; background:rgba(255,255,255,0.15); margin:0 6px; min-width:14px; }
+  .cal-macro .lig.ok{ background:#6FCF7E; }
+  .cal-btn{ background:#F5F5F0; color:#0A1B22; border:none; border-radius:10px; padding:10px 20px; font-weight:800; font-size:14px; cursor:pointer; white-space:nowrap; }
+  .cal-btn.big{ padding:14px 30px; font-size:17px; background:#E7B93C; }
+  .cal-btn.sec{ background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.35); font-weight:700; font-size:13px; padding:8px 16px; }
+  .cal-btn.perigo{ background:transparent; color:#FF8A75; border:1px solid #FF8A75; font-weight:700; font-size:13px; padding:8px 16px; }
+  .cal-btn:disabled{ background:rgba(255,255,255,0.1); color:rgba(245,245,240,0.4); border:1px dashed rgba(255,255,255,0.25); cursor:not-allowed; }
+  .cal-acoes{ display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:12px; }
+  .cal-nota{ margin-top:10px; font-size:12px; color:var(--text-dim); line-height:1.6; }
+  .cal-nota b{ color:#F5F5F0; }
+  .cal-det summary{ cursor:pointer; color:#BFD8E2; font-size:12.5px; margin-top:8px; }
+  .cal-det .cal-txt code{ color:#F5F5F0; }
+  /* vista da coleta */
+  .cal-vista{ max-width:1500px; margin:0 auto; padding:16px 22px 30px; }
+  .cal-cx{ background:var(--panel); border:1px solid rgba(255,255,255,0.12); border-radius:12px; padding:16px 20px; color:#DCE8EC; font-size:13px; margin-bottom:14px; }
+  .cal-cx h3{ margin:0 0 10px; color:#F5F5F0; font-size:15px; }
+  .cal-stepper{ display:flex; align-items:flex-start; margin:8px 0 4px; }
+  .cal-st{ flex:1; display:flex; flex-direction:column; align-items:center; text-align:center; position:relative; font-size:12.5px; color:#BFD8E2; }
+  .cal-st:not(:last-child)::after{ content:""; position:absolute; top:22px; left:calc(50% + 26px); right:calc(-50% + 26px); height:4px; border-radius:2px; background:rgba(255,255,255,0.15); }
+  .cal-st.ok:not(:last-child)::after{ background:#6FCF7E; }
+  .cal-st .c{ width:44px; height:44px; border-radius:50%; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:17px; border:3px solid rgba(255,255,255,0.25); color:#BFD8E2; background:#0A1B22; z-index:1; }
+  .cal-st .c svg{ width:20px; height:20px; }
+  .cal-st.ok .c{ background:#3C8A46; border-color:#6FCF7E; color:#fff; }
+  .cal-st.at .c{ background:#E7B93C; border-color:#FFE08A; color:#0A1B22; box-shadow:0 0 0 6px rgba(231,185,60,0.25), 0 0 18px rgba(231,185,60,0.6); animation:calBrilho 1.6s ease-in-out infinite; }
+  .cal-st.err .c{ background:#FF8A75; border-color:#FFC2B5; color:#0A1B22; box-shadow:0 0 0 6px rgba(255,138,117,0.25); }
+  @keyframes calBrilho{ 50%{ box-shadow:0 0 0 9px rgba(231,185,60,0.12), 0 0 26px rgba(231,185,60,0.75); } }
+  .cal-st.bl{ opacity:.5; }
+  .cal-st .t{ margin-top:8px; font-weight:700; max-width:160px; line-height:1.3; }
+  .cal-st.ok .t{ color:#9BE3A5; } .cal-st.at .t, .cal-st.err .t{ color:#F5F5F0; }
+  .cal-st .s{ margin-top:3px; font-size:11.5px; color:#BFD8E2; max-width:160px; }
+  .cal-agora{ display:grid; grid-template-columns:84px 1fr auto; gap:18px; align-items:center; border:2px solid #E7B93C; border-radius:14px; padding:18px 22px; background:rgba(231,185,60,0.08); margin:0 0 14px; }
+  .cal-agora .ic{ width:76px; height:76px; }
+  .cal-agora .rot{ font-size:12px; font-weight:800; letter-spacing:1.5px; color:#E7B93C; }
+  .cal-agora .tx{ font-size:25px; font-weight:800; color:#F5F5F0; line-height:1.2; margin:4px 0 6px; }
+  .cal-agora .sub{ font-size:13.5px; color:#DCE8EC; line-height:1.5; }
+  .cal-agora .sub b{ color:#F5F5F0; }
+  .cal-agora.err{ border-color:#FF8A75; background:rgba(255,138,117,0.08); } .cal-agora.err .rot{ color:#FF8A75; }
+  .cal-agora.ok{ border-color:#6FCF7E; background:rgba(111,207,126,0.1); } .cal-agora.ok .rot{ color:#9BE3A5; }
+  .cal-agora.pausa{ border-color:#BFD8E2; background:rgba(255,255,255,0.05); } .cal-agora.pausa .rot{ color:#BFD8E2; }
+  .cal-vivo{ display:grid; grid-template-columns:repeat(3, minmax(0,1fr)); gap:12px; }
+  .cal-vivo .m{ background:rgba(0,0,0,0.2); border-radius:10px; padding:10px 14px; }
+  .cal-vivo .m span{ display:block; font-size:12px; color:#BFD8E2; }
+  .cal-vivo .m b{ font-family:'DSEG7',monospace; font-size:30px; color:#F5F5F0; }
+  .cal-vivo .m i{ font-style:normal; font-size:12px; color:#BFD8E2; margin-left:6px; }
+  .cal-g2{ display:grid; grid-template-columns:1.25fr 1fr; gap:18px; align-items:start; margin-top:14px; }
+  @media (max-width:1100px){ .cal-g2{ grid-template-columns:1fr; } }
+  .cal-barra{ height:14px; border-radius:7px; background:rgba(255,255,255,0.12); overflow:hidden; margin:8px 0 12px; }
+  .cal-barra div{ height:100%; background:linear-gradient(90deg,#E7B93C,#6FCF7E); transition:width .2s; }
+  .cal-crit{ display:grid; grid-template-columns:22px 1fr auto; gap:7px 10px; align-items:center; font-size:13.5px; }
+  .cal-crit svg{ width:18px; height:18px; }
+  .cal-crit b{ font-family:monospace; color:#F5F5F0; font-size:14px; }
+  .cal-crit .r{ color:#FF8A75; font-weight:700; }
+  .cal-crit b.r{ color:#FF8A75; }
+  .cal-trilha{ display:flex; gap:6px; margin-top:6px; }
+  .cal-trilha .p{ flex:1; text-align:center; border-radius:8px; padding:8px 4px; background:rgba(0,0,0,0.2); font-size:12px; color:#BFD8E2; border:2px solid transparent; }
+  .cal-trilha .p b{ display:block; font-size:16px; color:#F5F5F0; font-family:monospace; }
+  .cal-trilha .p.ok{ background:rgba(60,138,70,0.35); border-color:#6FCF7E; } .cal-trilha .p.ok b{ color:#9BE3A5; }
+  .cal-trilha .p.at{ border-color:#E7B93C; background:rgba(231,185,60,0.15); box-shadow:0 0 12px rgba(231,185,60,0.35); }
+  .cal-trilha .p.bl{ opacity:.5; }
+  table.cal-pts{ width:100%; border-collapse:collapse; font-size:12.5px; margin-top:6px; }
+  table.cal-pts th{ text-align:left; color:#BFD8E2; font-size:11px; letter-spacing:.5px; padding:6px 8px; border-bottom:1px solid rgba(255,255,255,0.2); }
+  table.cal-pts td{ padding:5px 8px; border-bottom:1px solid rgba(255,255,255,0.07); font-family:monospace; color:#F5F5F0; }
+  .cal-legenda{ display:flex; gap:18px; flex-wrap:wrap; font-size:12px; color:#BFD8E2; margin-top:4px; }
+  .cal-res{ display:grid; grid-template-columns:auto minmax(0,1fr); gap:20px; align-items:start; }
+  @media (max-width:1250px){ .cal-res{ grid-template-columns:1fr; } }
+  /* senha */
+  .cal-senha-fundo{ position:fixed; inset:0; background:rgba(0,0,0,0.6); display:none; align-items:center; justify-content:center; z-index:900; }
+  .cal-senha-fundo.visivel{ display:flex; }
+  .cal-senha{ background:var(--panel); border:2px solid #E7B93C; border-radius:14px; padding:22px 26px; width:min(420px, 92vw); color:#DCE8EC; font-size:13.5px; }
+  .cal-senha h3{ margin:0 0 8px; color:#F5F5F0; display:flex; align-items:center; gap:10px; }
+  .cal-senha h3 svg{ width:22px; height:22px; }
+  .cal-senha input{ width:100%; box-sizing:border-box; margin:12px 0 6px; padding:10px 12px; font-size:16px; border-radius:8px; border:1px solid rgba(255,255,255,0.3); background:rgba(0,0,0,0.25); color:#F5F5F0; }
+  .cal-senha .erro{ color:#FF8A75; font-weight:700; min-height:18px; }
 </style>
 </head>
 <body>
@@ -495,6 +614,10 @@
       <div class="status-pill"><span class="dot wait" id="statusDot"></span><span id="statusText">Iniciando</span></div>
       <button class="connect-btn" id="connectBtn">Conectar</button>
     </div>
+  </div>
+  <div class="cal-abas" id="calAbas">
+    <button data-vista="painel" class="at">Painel</button>
+    <button data-vista="coleta">Coleta de calibração<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
   </div>
 
   <div class="alarm-bar" id="alarmBar" role="alertdialog" aria-live="assertive" aria-labelledby="alarmTitulo">
@@ -549,7 +672,7 @@
     </div>
   </div>
 
-  <div class="layout">
+  <div class="layout" id="vistaPainel">
   <div class="gauges">
     <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas></div>
     <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas></div>
@@ -557,6 +680,18 @@
   </div>
 
   <div class="configs">
+  <div class="cal-card" id="calCard">
+    <details id="calDetails" open>
+      <summary>
+        <span style="display:flex; align-items:center; gap:10px;">
+          <svg class="seta" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 L8 5 L3 9 Z" fill="#F5F5F0"/></svg>
+          Calibração das pressões
+        </span>
+        <span class="vent-estado" id="calResumo">--</span>
+      </summary>
+      <div id="calCardCorpo"></div>
+    </details>
+  </div>
   <div class="filt-card">
     <details id="filtDetails">
       <summary>
@@ -707,6 +842,21 @@
   </div>
   </div>
 
+  </div>
+  <div class="cal-vista" id="vistaColeta" hidden>
+    <div class="cal-cx" id="calTopo"></div>
+    <div id="calAgora"></div>
+    <div id="calCorpo"></div>
+  </div>
+  <input type="file" id="calImportar" accept=".json,application/json" hidden>
+  <div class="cal-senha-fundo" id="calSenhaFundo" role="dialog" aria-labelledby="calSenhaTitulo">
+    <div class="cal-senha">
+      <h3 id="calSenhaTitulo"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="#E7B93C"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="#E7B93C" stroke-width="2" fill="none"/></svg>Acesso do fabricante</h3>
+      Calibração e parametrização. Digite a senha do fabricante.
+      <input type="password" id="calSenhaInput" autocomplete="off">
+      <div class="erro" id="calSenhaErro"></div>
+      <div class="cal-acoes"><button class="cal-btn" id="calSenhaOk">Entrar</button><button class="cal-btn sec" id="calSenhaCancelar">Cancelar</button></div>
+    </div>
   </div>
   <div class="footer-note">
     Ligue o ESP32 na USB e clique em <strong>Conectar</strong> para escolher a porta COM.<br>
@@ -1252,7 +1402,8 @@ function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
   filtGravando.linhas.push([
     Math.round(t - filtGravando.t0), filtNum(p1,2), filtNum(p2,2), filtNum(dp,3),
     filtNum(f1,3), filtNum(f2,3), filtNum(fdp,4),
-    filtNum(filtVazaoMostrada,2), filtEstado.ent ? 1 : 0, filtEstado.sai ? 1 : 0, filtEstado.e1, filtEstado.e2
+    filtNum(filtVazaoMostrada,2), filtEstado.ent ? 1 : 0, filtEstado.sai ? 1 : 0, filtEstado.e1, filtEstado.e2,
+    filtNum(calUltimo.r1,2), filtNum(calUltimo.r2,2)
   ].join(';'));
 }
 let filtVazaoMostrada = NaN;
@@ -1272,7 +1423,8 @@ document.getElementById('filtGravar').onclick = ()=>{
   const cab = [
     `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')}`,
     `# Filtros: ` + ['p1','p2','dp'].map(s => FILT_SINAIS[s] + '=' + JSON.stringify(filtros[s].cfg)).join(' | '),
-    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2'
+    `# Calibração (r41): G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa`,
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao'
   ];
   const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
   const d = g.inicio, z = n => String(n).padStart(2,'0');
@@ -1353,6 +1505,7 @@ function processarBytes(bytes){
     const r1 = dv.getInt16(1,true), r2 = dv.getInt16(3,true);
     const rv = dv.getUint16(5,true);
     const escala = rxBuf[0] === SYNC_X100 ? 100 : 10;   // r40
+    escalaUltima = escala;
     if(!plausivel(r1, r2, rv) || (escala === 100 && (rv & 0x2000))){ rxBuf.shift(); quadrosSeguidos = 0; quadrosDescartados++; continue; }
     rxBuf.splice(0, FRAME_LEN);
     const agora = performance.now();
@@ -1382,6 +1535,9 @@ function pressaoParaMostrar(v){
 }
 
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
+  // r41: calibração das pressões (coleta usa o bruto; o resto usa o corrigido)
+  calQuadro(p1, p2, e1, e2);
+  p1 = calCorrigir(p1, 1); p2 = calCorrigir(p2, 2);
   anyDataReceived = true;
   ultimoQuadroMs = performance.now();
   quadrosNoSegundo++;
@@ -1654,6 +1810,7 @@ function ventIniciarCalibracao(n){
   const real = parseFloat(String(inp.value).replace(',', '.'));
   if(!(real > 0)){ ventMsg('Digite a vazão real medida no ponto de ' + n + ' L/min.', 'erro'); inp.focus(); return; }
   if(!ventAoVivoOk() || ventCal){ ventMsg('Precisa estar Ao vivo, com P1 e P2 lendo, para calibrar.', 'erro'); return; }
+  if(!calG2Aplicado()){ ventMsg('Antes da vazão, faça a etapa 2 da calibração das pressões (Equalizar P1 e P2).', 'erro'); return; }
   const metodo = venturi.metodo;
   ventCal = { n, real, ini: performance.now(), dp: [], rho: [], falha: null };
   ventMsg('Medindo o ponto de ' + n + ' L/min... mantenha a vazão estável.', '');
@@ -1683,7 +1840,7 @@ function ventIniciarCalibracao(n){
       ventRenderTabela(); return;
     }
     const k = (c.real / 60000) / Math.sqrt(dp * MMHG_PA / rho);
-    const pt = { real: c.real, dp, rho, k, desv };
+    const pt = { real: c.real, dp, rho, k, desv, g2: cal.g2 };   // r41: equalização usada neste ponto
     const agora = new Date().toISOString();
     if(metodo === 'ipp3'){ venturi.ipp3.cal[n] = pt; venturi.ipp3.data = agora; }
     else { venturi.pontos[n] = pt; venturi.data = agora; }
@@ -1967,7 +2124,7 @@ setInterval(()=>{
   const ok = ventAoVivoOk();
   document.getElementById('ventDp').textContent  = ok ? (ventUltimoP1 - ventUltimoP2).toFixed(2) : '--.--';
   document.getElementById('ventRho').textContent = ok ? densidadeCO2(ventUltimoP1).toFixed(3) : '--.---';
-  if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok; });
+  if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok || !calG2Aplicado(); });
   if(document.getElementById('ventTip').style.display !== 'block') ventDesenharGrafico();
 }, 200);
 
@@ -1979,7 +2136,7 @@ function ventSalvar(){
 function ventValidarPonto(p){
   return (p && [p.real, p.dp, p.rho, p.k].every(x => Number.isFinite(Number(x)))
           && p.real > 0 && p.dp > 0 && p.rho > 0 && p.k > 0)
-    ? { real:+p.real, dp:+p.dp, rho:+p.rho, k:+p.k, desv:Number(p.desv) || 0 } : null;
+    ? { real:+p.real, dp:+p.dp, rho:+p.rho, k:+p.k, desv:Number(p.desv) || 0, g2: Number.isFinite(+p.g2) && p.g2 !== null ? +p.g2 : null } : null;
 }
 function ventValidar(obj){
   if(!obj || typeof obj !== 'object' || typeof obj.pontos !== 'object') return null;
@@ -2226,6 +2383,7 @@ async function fecharPorta(){
 
 function aoDesconectar(){
   conectado = false;
+  if(typeof calSessao !== 'undefined' && calSessao.zero){ calSessao.zero = null; calCardRender(); }   // r41: ajuste fino do zero vale só na conexão
   gauges.forEach(g=>{ if(g.mode !== 'startup') g.mode = 'idle'; });
   avaliarAlarme(0, 0);
   pressostatos(false, false);
@@ -2239,6 +2397,694 @@ if('serial' in navigator){
   navigator.serial.addEventListener('disconnect', (e)=>{ if(e.target === porta) desconectar(); });
 }
 connectBtn.onclick = conectar;
+
+
+/* ============ r41: Calibração das pressões ============
+   Corrige a MEDIDA (vale para alarme, vazão, CSV, filtros e manômetros):
+     P1 = G1 * (P1 bruto - z1)
+     P2 = G1 * G2 * (P2 bruto - z2)
+   z1/z2 = ajuste fino do zero da etapa 1 (vale só nesta conexão).
+   G2 = equalização P2 -> P1 (etapa 2, saída tampada, sem referência).
+   G1 = ganho contra o manômetro de referência (etapa 3).
+   Os cálculos ficam em funções puras (calAjusteG2, calEstat...) para portar
+   depois para o firmware. Etapas 3 e 4: estrutura pronta, coleta na próxima revisão. */
+const CAL_CHAVE = 'painelSerial.calibracao.v1';
+const CAL_SENHA = 'innova2026';        // trava contra mudança acidental (o produto terá a senha no firmware)
+const CAL = {
+  JANELA_MS: 2000,          // janela dos critérios ao vivo
+  SEGURAR_MS: 5000,         // tempo com tudo verde para gravar
+  OSC_MAX: 0.05,            // mmHg (desvio padrão na janela)
+  INCL_MAX: 0.05,           // mmHg/s (pressão caindo/subindo)
+  ZERO_MAX: 0.30,           // |P| para considerar a linha sem pressão
+  ZERO_DERIVA_MAX: 0.05,    // zero final - inicial
+  RES_MAX: 0.10,            // resíduo máximo por ponto
+  HIST_MAX: 0.10,           // subida x descida no mesmo alvo
+  INTERC_MAX: 0.10,         // intercepto da reta livre
+  G_MIN: 0.90, G_MAX: 1.10,
+  ETAPA1_VALIDADE_MS: 30 * 60 * 1000,
+  PAUSA_MAX_MS: 30000,
+  PATAMARES: [[5,'↑'],[10,'↑'],[20,'↑'],[40,'↑'],[60,'↑'],[40,'↓'],[20,'↓'],[10,'↓'],[5,'↓']]
+};
+const CAL_ETAPAS = ['Zero e ruído', 'Equalizar P1 e P2', 'Ganho contra a referência', 'Verificação final'];
+const CAL_PASSOS = {
+  1: [['Conferir condições',''], ['Linha sem pressão','confirmar'], ['Medir zero e ruído','5 s estável'], ['Concluir','']],
+  2: [['Conferir condições',''], ['Zero inicial','linha sem pressão'], ['Tampar a saída','confirmar'], ['Patamares','9 pontos, sobe e desce'], ['Aliviar e zero final',''], ['Resultado','aplicar ou refazer']]
+};
+
+let cal = { versao:1, g1:1, g2:1, g1Info:null, g2Info:null, verifInfo:null, placa:'' };
+const calSessao = { zero:null, desbloqueado:false };   // zero: {z1, z2, r1, r2, t}
+let calCol = null;          // coleta em andamento
+let calVista = 'painel';
+let calAmostras = [];       // {t, p1, p2} brutos (sem calibração)
+let calUltimo = { r1:NaN, r2:NaN, e1:'ok', e2:'ok', t:0 };
+let escalaUltima = 0;       // 10 ou 100 (escala do último quadro)
+
+/* ---------- funções puras ---------- */
+function calEstat(arr){          // arr: [{t, v}] -> {n, media, desvio, incl (por s)}
+  const n = arr.length; if(n < 3) return { n, media:NaN, desvio:NaN, incl:NaN };
+  let st=0, sv=0; arr.forEach(a=>{ st += a.t; sv += a.v; });
+  const mt = st/n, mv = sv/n;
+  let stt=0, stv=0, svv=0;
+  arr.forEach(a=>{ const dt=a.t-mt, dv=a.v-mv; stt+=dt*dt; stv+=dt*dv; svv+=dv*dv; });
+  return { n, media:mv, desvio:Math.sqrt(svv/(n-1)), incl: stt > 0 ? (stv/stt)*1000 : 0 };
+}
+/* x = P1 - z1 (referência), y = P2 - z2. Reta pela origem: G2*y ~ x */
+function calAjusteG2(pts){
+  let sxy=0, syy=0; pts.forEach(p=>{ sxy += p.x*p.y; syy += p.y*p.y; });
+  const g = syy > 0 ? sxy/syy : NaN;
+  const n = pts.length, mx = pts.reduce((a,p)=>a+p.x,0)/n, my = pts.reduce((a,p)=>a+p.y,0)/n;
+  let cyy=0, cxy=0; pts.forEach(p=>{ cyy += (p.y-my)**2; cxy += (p.y-my)*(p.x-mx); });
+  const b = cyy > 0 ? cxy/cyy : NaN, a = mx - b*my;            // reta livre x = a + b*y
+  const res = pts.map(p => g*p.y - p.x);
+  let hist = 0;
+  const porAlvo = {};
+  pts.forEach((p,i)=>{ (porAlvo[p.alvo] = porAlvo[p.alvo] || {})[p.dir] = res[i]; });
+  Object.values(porAlvo).forEach(o=>{ if(o['↑'] !== undefined && o['↓'] !== undefined) hist = Math.max(hist, Math.abs(o['↑'] - o['↓'])); });
+  return { g, a, b, res, resMax: Math.max(...res.map(Math.abs)), hist };
+}
+function calCorrigir(p, qual){
+  if(!Number.isFinite(p)) return p;
+  const z = calSessao.zero ? (qual === 1 ? calSessao.zero.z1 : calSessao.zero.z2) : 0;
+  return cal.g1 * (qual === 2 ? cal.g2 : 1) * (p - z);
+}
+
+/* ---------- persistência ---------- */
+function calSalvar(){ try{ localStorage.setItem(CAL_CHAVE, JSON.stringify(cal)); }catch(e){} }
+function calValidar(o){
+  if(!o || typeof o !== 'object') return null;
+  const g = v => (Number.isFinite(+v) && +v >= CAL.G_MIN && +v <= CAL.G_MAX) ? +v : 1;
+  return { versao:1, g1:g(o.g1), g2:g(o.g2), g1Info:o.g1Info || null, g2Info:o.g2Info || null,
+           verifInfo:o.verifInfo || null, placa: String(o.placa || '').slice(0, 40) };
+}
+(function(){ try{ const o = calValidar(JSON.parse(localStorage.getItem(CAL_CHAVE) || 'null')); if(o) cal = o; }catch(e){} })();
+
+/* ---------- estado das etapas ---------- */
+function calEtapa1Valida(){ return !!(calSessao.zero && conectado && performance.now() - calSessao.zero.t < CAL.ETAPA1_VALIDADE_MS); }
+function calG2Aplicado(){ return !!cal.g2Info; }
+function calEtapaFeita(n){ return n === 1 ? calEtapa1Valida() : n === 2 ? calG2Aplicado() : n === 3 ? !!cal.g1Info : !!cal.verifInfo; }
+function calProximaEtapa(){ for(let n=1;n<=4;n++) if(!calEtapaFeita(n)) return n; return 0; }
+function calVentDesatualizado(){
+  const pts = ventPontosAtivos();
+  return pts.length > 0 && pts.some(p => p.g2 !== cal.g2);
+}
+
+/* ---------- entrada de quadros (bruto) ---------- */
+function calQuadro(r1, r2, e1, e2){
+  const t = performance.now();
+  calUltimo = { r1, r2, e1, e2, t };
+  if(e1 === 'zerando' || e2 === 'zerando'){ if(calSessao.zero){ calSessao.zero = null; calCardRender(); } }
+  if(Number.isFinite(r1) && Number.isFinite(r2)){
+    calAmostras.push({ t, p1:r1, p2:r2 });
+    while(calAmostras.length && t - calAmostras[0].t > CAL.SEGURAR_MS + 1000) calAmostras.shift();
+  }
+  if(calCol) calPasso(t);
+}
+function calJanela(ms){ const t = performance.now(); return calAmostras.filter(a => t - a.t <= ms); }
+function calMedir(ms){
+  const j = calJanela(ms);
+  const s1 = calEstat(j.map(a=>({t:a.t, v:a.p1}))), s2 = calEstat(j.map(a=>({t:a.t, v:a.p2})));
+  return { s1, s2, dur: j.length ? j[j.length-1].t - j[0].t : 0 };
+}
+
+/* condições para coletar (motivo da pausa ou null) */
+function calCondicoes(){
+  const fresco = conectado && performance.now() - ultimoQuadroMs < 1000;
+  return [
+    ['Conectado e ao vivo (≥ 45 Hz)', fresco && taxaHz >= 45, fresco ? taxaHz + ' Hz' : 'sem dados'],
+    ['Quadros em 0,01 mmHg (G491 r28+)', escalaUltima === 100, escalaUltima === 100 ? 'sim' : escalaUltima === 10 ? '0,1 mmHg' : '--'],
+    ['Sensores lendo (sem zeragem ou falha)', calUltimo.e1 === 'ok' && calUltimo.e2 === 'ok', calUltimo.e1 === 'ok' && calUltimo.e2 === 'ok' ? 'ok' : 'não'],
+    ['Pressostatos livres', !filtEstado.ent && !filtEstado.sai, (!filtEstado.ent && !filtEstado.sai) ? 'ok' : 'acionado'],
+    ['Sem alarme de sobrepressão', !alarmeAtivo, alarmeAtivo ? 'alarme' : 'ok']
+  ];
+}
+function calMotivoPausa(){ const c = calCondicoes().find(x => !x[1]); return c ? c[0] + ': ' + c[2] : null; }
+
+/* ---------- motor de "segurar estável" ---------- */
+function calAvaliarSegurar(faixa){     // faixa: {min,max} de P1 ou null (linha sem pressão)
+  const m = calMedir(CAL.JANELA_MS);
+  const p1 = m.s1.media, p2 = m.s2.media;
+  const osc = Math.max(m.s1.desvio, m.s2.desvio);
+  const incl = Math.abs(m.s1.incl) >= Math.abs(m.s2.incl) ? m.s1.incl : m.s2.incl;
+  const cheio = m.dur >= CAL.JANELA_MS * 0.8;
+  let noAlvo;
+  if(faixa) noAlvo = p1 >= faixa.min && p1 <= faixa.max;
+  else noAlvo = Math.abs(p1) <= CAL.ZERO_MAX && Math.abs(p2) <= CAL.ZERO_MAX;
+  const crit = {
+    alvo: { ok: cheio && noAlvo, v: p1 },
+    osc:  { ok: cheio && osc <= CAL.OSC_MAX, v: osc },
+    incl: { ok: cheio && Math.abs(incl) <= CAL.INCL_MAX, v: incl }
+  };
+  crit.tudo = crit.alvo.ok && crit.osc.ok && crit.incl.ok;
+  return { m, crit, p1, p2 };
+}
+function calSegurar(t, faixa){            // devolve {gravou, media1, media2, desvio}
+  const c = calCol;
+  const av = calAvaliarSegurar(faixa);
+  c.av = av;
+  if(!av.crit.tudo){ c.estavelDesde = 0; return null; }
+  if(!c.estavelDesde) c.estavelDesde = t;
+  if(t - c.estavelDesde < CAL.SEGURAR_MS) return null;
+  const m = calMedir(CAL.SEGURAR_MS);
+  c.estavelDesde = 0;
+  calAmostras = [];
+  calBip();
+  return { p1:m.s1.media, p2:m.s2.media, desvio:Math.max(m.s1.desvio, m.s2.desvio), incl:av.crit.incl.v };
+}
+function calBip(){ if(typeof tom === 'function'){ tom(1800, 0.08); setTimeout(()=>tom(2400, 0.1), 110); } }
+
+/* ---------- máquina de passos ---------- */
+function calIniciar(etapa){
+  calCol = { etapa, passo:0, pausadoEm:0, estavelDesde:0, av:null, pts:[], patamar:0, z0:null, zf:null, res:null, msg:null };
+  calAmostras = [];
+  calVistaIr('coleta');
+  calColRender(true);
+}
+function calCancelar(msg){
+  calCol = null;
+  calMsgFinal = msg || null;
+  calColRender(true); calCardRender();
+}
+let calMsgFinal = null;
+
+function calPasso(t){
+  const c = calCol;
+  // pausa (exceto no passo 0, que já mostra as condições, e no resultado)
+  const ultimo = CAL_PASSOS[c.etapa].length - 1;
+  if(c.passo > 0 && c.passo < ultimo){
+    const motivo = calMotivoPausa();
+    if(motivo){
+      if(!c.pausadoEm){ c.pausadoEm = t; c.estavelDesde = 0; }
+      c.pausaMotivo = motivo;
+      if(t - c.pausadoEm > CAL.PAUSA_MAX_MS) calCancelar('Coleta descartada: ficou mais de 30 s pausada (' + motivo + ').');
+      return;
+    }
+    if(c.pausadoEm){ c.pausadoEm = 0; calAmostras = []; }
+  }
+  if(c.etapa === 1){
+    if(c.passo === 2){
+      const r = calSegurar(t, null);
+      if(r){ c.zero = { z1:r.p1, z2:r.p2, ruido:r.desvio }; c.passo = 3; calColRender(true); }
+    }
+  } else if(c.etapa === 2){
+    if(c.passo === 1){
+      const r = calSegurar(t, null);
+      if(r){ c.z0 = { z1:r.p1, z2:r.p2 }; c.passo = 2; calColRender(true); }
+    } else if(c.passo === 3){
+      const [alvo, dir] = CAL.PATAMARES[c.patamar];
+      const r = calSegurar(t, calFaixa(alvo));
+      if(r){
+        c.pts.push({ alvo, dir, p1:r.p1, p2:r.p2, desvio:r.desvio, incl:r.incl });
+        c.patamar++;
+        if(c.patamar >= CAL.PATAMARES.length) c.passo = 4;
+        calColRender(true);
+      }
+    } else if(c.passo === 4){
+      const r = calSegurar(t, null);
+      if(r){ c.zf = { z1:r.p1, z2:r.p2 }; c.passo = 5; c.res = calResultadoG2(c); calColRender(true); }
+    }
+  }
+}
+function calFaixa(alvo){ const d = Math.max(1.5, alvo * 0.2); return { min: alvo - d, max: alvo + d }; }
+
+function calResultadoG2(c){
+  const pts = c.pts.map(p => ({ alvo:p.alvo, dir:p.dir, x:p.p1 - c.z0.z1, y:p.p2 - c.z0.z2 }));
+  const aj = calAjusteG2(pts);
+  const deriva = Math.max(Math.abs(c.zf.z1 - c.z0.z1), Math.abs(c.zf.z2 - c.z0.z2));
+  const crit = [
+    { k:'n',     txt:'9 patamares gravados (5 a 60 mmHg, sobe e desce)', ok: pts.length === CAL.PATAMARES.length, v: String(pts.length) },
+    { k:'zero',  txt:'Zero final igual ao inicial (até ' + fmt(CAL.ZERO_DERIVA_MAX,2) + ' mmHg)', ok: deriva <= CAL.ZERO_DERIVA_MAX, v: fmt(deriva,2) },
+    { k:'res',   txt:'Todos os pontos dentro da tolerância (±' + fmt(CAL.RES_MAX,2) + ' mmHg)', ok: aj.resMax <= CAL.RES_MAX, v: fmt(aj.resMax,3) },
+    { k:'hist',  txt:'Subida e descida iguais (até ' + fmt(CAL.HIST_MAX,2) + ' mmHg)', ok: aj.hist <= CAL.HIST_MAX, v: fmt(aj.hist,3) },
+    { k:'g',     txt:'Correção plausível (' + fmt(CAL.G_MIN,2) + ' a ' + fmt(CAL.G_MAX,2) + ')', ok: aj.g >= CAL.G_MIN && aj.g <= CAL.G_MAX, v: fmt(aj.g,4) },
+    { k:'a',     txt:'Intercepto da reta livre (até ' + fmt(CAL.INTERC_MAX,2) + ' mmHg)', ok: Math.abs(aj.a) <= CAL.INTERC_MAX, v: fmt(aj.a,3) }
+  ];
+  return { pts, aj, deriva, crit, aprovado: crit.every(x => x.ok) };
+}
+const CAL_O_QUE_FAZER = {
+  n:    'Faltaram patamares. Recomece a etapa.',
+  zero: 'O zero mudou durante a coleta. Provável: sensor aquecendo ou temperatura mudando. Deixe o equipamento ligado 15 min com a linha aberta e recomece.',
+  res:  'Algum ponto ficou fora da tolerância. Confira vazamentos (tampa e conexões) e se o caminho entre P1 e P2 está aberto, e recomece.',
+  hist: 'Subida e descida diferentes: vazamento lento ou sensor aquecendo. Confira a vedação e recomece.',
+  g:    'Os sensores discordam demais. Confira se P1 e P2 estão na mesma linha, sem válvula fechada entre eles, e se a saída está tampada.',
+  a:    'Desvio de zero durante a coleta. Recomece com a linha bem aliviada no início e no fim.'
+};
+function fmt(v, c){ return Number.isFinite(v) ? v.toFixed(c).replace('.', ',') : '--'; }
+
+function calAplicarG2(){
+  const c = calCol; if(!c || !c.res || !c.res.aprovado) return;
+  const g = c.res.aj.g;
+  const avisoVent = ventPontosAtivos().length ? '\n\nA calibração da VAZÃO (Venturi) terá que ser refeita, porque foi feita com outra equalização.' : '';
+  if(!confirm('Aplicar a equalização P1/P2?\n\nG2 = ' + fmt(g,4) + '  (P2 lia ' + fmt((1/g - 1)*100, 2) + ' % em relação ao P1)\nMaior erro com a correção: ' + fmt(c.res.aj.resMax,3) + ' mmHg' + avisoVent)) return;
+  cal.g2 = g;
+  cal.g2Info = { data:new Date().toISOString(), placa:cal.placa, g:g, resMax:c.res.aj.resMax, hist:c.res.aj.hist, a:c.res.aj.a,
+                 deriva:c.res.deriva, z0:c.z0, zf:c.zf, pts:c.pts };
+  cal.g1 = 1; cal.g1Info = null; cal.verifInfo = null;       // etapas seguintes dependem desta
+  calSalvar();
+  calCancelar('Equalização aplicada (G2 = ' + fmt(g,4) + '). A etapa 3 foi liberada.' + (avisoVent ? ' Refaça a calibração da vazão.' : ''));
+  if(typeof ventRenderTudo === 'function') ventRenderTudo();
+}
+function calConcluirEtapa1(){
+  const c = calCol; if(!c || !c.zero) return;
+  calSessao.zero = { z1:c.zero.z1, z2:c.zero.z2, ruido:c.zero.ruido, t:performance.now() };
+  calCancelar('Zero e ruído conferidos. Ajuste fino do zero: P1 ' + fmt(c.zero.z1,2) + ' · P2 ' + fmt(c.zero.z2,2) + ' mmHg (vale até desconectar, a placa zerar de novo ou 30 min).');
+}
+
+/* ---------- senha ---------- */
+let calSenhaCb = null;
+function calComSenha(cb){
+  if(calSessao.desbloqueado){ cb(); return; }
+  calSenhaCb = cb;
+  document.getElementById('calSenhaFundo').classList.add('visivel');
+  const i = document.getElementById('calSenhaInput'); i.value = ''; document.getElementById('calSenhaErro').textContent = '';
+  setTimeout(()=>i.focus(), 50);
+}
+function calSenhaOk(){
+  const i = document.getElementById('calSenhaInput');
+  if(i.value !== CAL_SENHA){ document.getElementById('calSenhaErro').textContent = 'Senha incorreta.'; i.select(); return; }
+  calSessao.desbloqueado = true;
+  document.getElementById('calSenhaFundo').classList.remove('visivel');
+  const cb = calSenhaCb; calSenhaCb = null; if(cb) cb();
+  calCardRender();
+}
+document.getElementById('calSenhaOk').onclick = calSenhaOk;
+document.getElementById('calSenhaCancelar').onclick = ()=>{ calSenhaCb = null; document.getElementById('calSenhaFundo').classList.remove('visivel'); };
+document.getElementById('calSenhaInput').addEventListener('keydown', e => { if(e.key === 'Enter') calSenhaOk(); if(e.key === 'Escape') document.getElementById('calSenhaCancelar').click(); });
+
+/* ---------- ícones desenhados ---------- */
+const CI = {
+  ok:   '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#3C8A46"/><path d="M5.5 10.5 L8.5 13.5 L14.5 6.5" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  no:   '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="9" fill="#C23B22"/><path d="M6.5 6.5 L13.5 13.5 M13.5 6.5 L6.5 13.5" stroke="#fff" stroke-width="2.2" stroke-linecap="round"/></svg>',
+  at:   '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#E7B93C" stroke-width="2.2"/><circle cx="10" cy="10" r="3.5" fill="#E7B93C"/></svg>',
+  atEsc:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#0A1B22" stroke-width="2.2"/><circle cx="10" cy="10" r="3.5" fill="#0A1B22"/></svg>',
+  lock: '<svg viewBox="0 0 20 20"><rect x="4" y="9" width="12" height="9" rx="2" fill="#BFD8E2"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="#BFD8E2" stroke-width="2" fill="none"/></svg>',
+  wait: '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="8" fill="none" stroke="#BFD8E2" stroke-width="2" stroke-dasharray="3 3"/></svg>',
+  check:'<svg viewBox="0 0 20 20"><path d="M4.5 10.5 L8.5 14.5 L15.5 6" stroke="#fff" stroke-width="3" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  alerta:'<svg class="ic" viewBox="0 0 64 64"><path d="M32 5 L61 57 H3 Z" fill="#FF8A75"/><rect x="29" y="22" width="6" height="20" rx="2.5" fill="#0A1B22"/><circle cx="32" cy="49" r="3.6" fill="#0A1B22"/></svg>',
+  okG:  '<svg class="ic" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="#3C8A46"/><path d="M19 33 L28 42 L46 23" fill="none" stroke="#F5F5F0" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  pausa:'<svg class="ic" viewBox="0 0 64 64"><circle cx="32" cy="32" r="28" fill="none" stroke="#BFD8E2" stroke-width="4"/><rect x="22" y="20" width="7" height="24" rx="2" fill="#BFD8E2"/><rect x="35" y="20" width="7" height="24" rx="2" fill="#BFD8E2"/></svg>',
+  tampa:'<svg class="ic" viewBox="0 0 80 80"><rect x="6" y="32" width="44" height="16" rx="3" fill="#BFD8E2"/><rect x="50" y="24" width="10" height="32" rx="2" fill="#E7B93C"/><path d="M76 40 H64 M70 34 L64 40 L70 46" stroke="#E7B93C" stroke-width="4" fill="none" stroke-linecap="round" stroke-linejoin="round"/><text x="28" y="44" font-size="11" text-anchor="middle" fill="#0A1B22" font-weight="700">SAÍDA</text></svg>',
+  seringa:'<svg class="ic" viewBox="0 0 80 80"><rect x="14" y="30" width="40" height="20" rx="3" fill="none" stroke="#F5F5F0" stroke-width="3"/><rect x="16" y="32" width="22" height="16" fill="#E7B93C" opacity=".75"/><path d="M54 40 h14" stroke="#F5F5F0" stroke-width="3"/><path d="M4 40 h10 M4 31 v18" stroke="#F5F5F0" stroke-width="3" stroke-linecap="round"/><path d="M22 30 v-5 M30 30 v-5 M38 30 v-5 M46 30 v-5" stroke="#F5F5F0" stroke-width="2"/></svg>',
+  aberta:'<svg class="ic" viewBox="0 0 80 80"><rect x="6" y="32" width="50" height="16" rx="3" fill="#BFD8E2"/><path d="M60 34 q8 6 0 12 M66 30 q12 10 0 20" stroke="#BFD8E2" stroke-width="3" fill="none" stroke-linecap="round"/><text x="31" y="44" font-size="10" text-anchor="middle" fill="#0A1B22" font-weight="700">0 mmHg</text></svg>',
+  medir:'<svg class="ic" viewBox="0 0 64 64"><circle cx="32" cy="34" r="24" fill="none" stroke="#E7B93C" stroke-width="4"/><path d="M32 34 L44 22" stroke="#F5F5F0" stroke-width="4" stroke-linecap="round"/><circle cx="32" cy="34" r="4" fill="#F5F5F0"/><rect x="27" y="4" width="10" height="6" rx="2" fill="#E7B93C"/></svg>'
+};
+
+/* ---------- desenho: etapas (macro) e passos ---------- */
+function calMacroHtml(atual){
+  const prox = calProximaEtapa();
+  let h = '<div class="cal-macro">';
+  CAL_ETAPAS.forEach((nome, i)=>{
+    const n = i + 1, feito = calEtapaFeita(n);
+    const at = atual ? n === atual : n === prox;
+    const liberada = n === 1 || calEtapaFeita(n - 1);
+    const cls = at ? 'at' : feito ? 'ok' : liberada ? '' : 'bl';
+    const ic = at ? CI.atEsc : feito ? CI.ok : liberada ? CI.wait : CI.lock;
+    h += '<div class="e ' + cls + '">' + ic + n + '. ' + nome + '</div>';
+    if(i < 3) h += '<div class="lig ' + (feito ? 'ok' : '') + '"></div>';
+  });
+  return h + '</div>';
+}
+function calStepperHtml(c){
+  const passos = CAL_PASSOS[c.etapa];
+  const ultimo = passos.length - 1;
+  let h = '<div class="cal-stepper">';
+  passos.forEach(([t, s], i)=>{
+    let cls = i < c.passo ? 'ok' : i === c.passo ? 'at' : 'bl';
+    if(i === ultimo && c.passo === ultimo && c.res && !c.res.aprovado) cls = 'err';
+    let sub = s;
+    if(c.etapa === 2){
+      if(i === 1 && c.z0) sub = 'P1 ' + fmt(c.z0.z1,2) + ' · P2 ' + fmt(c.z0.z2,2);
+      if(i === 2 && c.passo > 2) sub = 'saída tampada';
+      if(i === 3) sub = c.passo > 3 ? '9 de 9' : c.passo === 3 ? 'ponto ' + (c.patamar + 1) + ' de 9' : s;
+      if(i === 4 && c.zf) sub = 'P1 ' + fmt(c.zf.z1,2) + ' · P2 ' + fmt(c.zf.z2,2);
+    }
+    if(c.etapa === 1 && i === 2 && c.zero) sub = 'ruído ' + fmt(c.zero.ruido,3);
+    h += '<div class="cal-st ' + cls + '"><div class="c">' + (cls === 'ok' ? CI.check : (i + 1)) + '</div><div class="t">' + t + '</div><div class="s">' + sub + '</div></div>';
+  });
+  return h + '</div>';
+}
+function calAgoraHtml(tipo, ic, rot, tx, sub, botao){
+  return '<div class="cal-agora ' + tipo + '">' + ic + '<div><div class="rot">' + rot + '</div><div class="tx">' + tx + '</div><div class="sub">' + sub + '</div></div>' +
+         (botao || '<div></div>') + '</div>';
+}
+const CAL_VIVO = '<div class="cal-vivo"><div class="m"><span>P1 (sem calibração)</span><b id="calV1">--</b><i>mmHg</i></div>' +
+                 '<div class="m"><span>P2 (sem calibração)</span><b id="calV2">--</b><i>mmHg</i></div>' +
+                 '<div class="m"><span>Diferença P2 − P1</span><b id="calVd">--</b><i>mmHg</i></div></div>';
+function calCritHtml(alvoTxt){
+  return '<h3>Para gravar o ponto</h3><div class="cal-crit">' +
+    '<span id="calCiA"></span><span id="calCtA">' + alvoTxt + '</span><b id="calCvA">--</b>' +
+    '<span id="calCiO"></span><span id="calCtO">Oscilação pequena (até ' + fmt(CAL.OSC_MAX,2) + ' mmHg)</span><b id="calCvO">--</b>' +
+    '<span id="calCiI"></span><span id="calCtI">Pressão parada (até ' + fmt(CAL.INCL_MAX,2) + ' mmHg/s)</span><b id="calCvI">--</b>' +
+    '<span id="calCiT"></span><span>Segurar ' + (CAL.SEGURAR_MS/1000) + ' s com tudo verde</span><b id="calCvT">--</b></div>';
+}
+function calSegurarBloco(alvoTxt){
+  return '<div class="cal-g2"><div>' + CAL_VIVO +
+    '<div style="display:flex;justify-content:space-between;font-size:13.5px;margin-top:14px"><b style="color:#F5F5F0" id="calSegTxt">--</b><span style="color:#BFD8E2">grava sozinho ao completar (bip)</span></div>' +
+    '<div class="cal-barra"><div id="calSegBarra" style="width:0%"></div></div></div><div>' + calCritHtml(alvoTxt) + '</div></div>';
+}
+const CAL_CANCELAR = '<div class="cal-acoes"><button class="cal-btn perigo" data-acao="cancelar">Cancelar coleta</button>' +
+  '<span class="cal-nota" style="margin:0">Se uma condição cair (desconexão, pressostato, alarme, zeragem da placa), a coleta pausa; pausada por mais de 30 s, é descartada.</span></div>';
+
+/* gráfico de erro por pressão (SVG) */
+function calGraficoErro(pts, res){
+  const W=600, H=290, L=64, T=16, R=16, B=44, xm=65;
+  const ym = Math.max(0.15, Math.min(1, Math.ceil(Math.max(...res.map(Math.abs)) * 1.3 / 0.05) * 0.05));
+  const X = v => L + (W-L-R) * v / xm, Y = v => T + (H-T-B) * (ym - v) / (2*ym);
+  const tol = CAL.RES_MAX;
+  let g = '<rect x="' + L + '" y="' + Y(tol) + '" width="' + (W-L-R) + '" height="' + (Y(-tol)-Y(tol)) + '" fill="rgba(111,207,126,0.12)"/>';
+  [tol, -tol].forEach(v => g += '<line x1="' + L + '" x2="' + (W-R) + '" y1="' + Y(v) + '" y2="' + Y(v) + '" stroke="#6FCF7E" stroke-dasharray="5 4"/>');
+  g += '<line x1="' + L + '" x2="' + (W-R) + '" y1="' + Y(0) + '" y2="' + Y(0) + '" stroke="rgba(255,255,255,0.35)"/>';
+  [-tol, 0, tol].forEach(v => g += '<text x="' + (L-8) + '" y="' + (Y(v)+4) + '" fill="#BFD8E2" font-size="11" text-anchor="end">' + (v ? (v > 0 ? '+' : '') + fmt(v,2) : '0') + '</text>');
+  [0,20,40,60].forEach(v => g += '<text x="' + X(v) + '" y="' + (H-B+16) + '" fill="#BFD8E2" font-size="11" text-anchor="middle">' + v + '</text>');
+  ['↑','↓'].forEach(d=>{
+    const cor = d === '↑' ? '#e76624' : '#00a888';
+    const sel = pts.map((p,i)=>({p, e:res[i]})).filter(o => o.p.dir === d);
+    g += '<polyline fill="none" stroke="' + cor + '" stroke-width="1.5" points="' + sel.map(o => X(o.p.x) + ',' + Y(o.e)).join(' ') + '"/>';
+    sel.forEach(o=>{ const fora = Math.abs(o.e) > tol;
+      g += '<circle cx="' + X(o.p.x) + '" cy="' + Y(o.e) + '" r="5" fill="' + (fora ? '#FF3B2F' : cor) + '" stroke="' + (fora ? '#fff' : '#0A1B22') + '" stroke-width="2"/>'; });
+  });
+  g += '<text x="' + ((L+W-R)/2) + '" y="' + (H-6) + '" fill="#BFD8E2" font-size="12" text-anchor="middle">Pressão (mmHg)</text>';
+  g += '<text x="16" y="' + ((T+H-B)/2) + '" fill="#BFD8E2" font-size="12" text-anchor="middle" transform="rotate(-90 16 ' + ((T+H-B)/2) + ')">Erro P2 − P1 (mmHg)</text>';
+  return '<svg width="' + W + '" height="' + H + '" style="max-width:100%">' + g + '</svg>' +
+    '<div class="cal-legenda"><span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2"/></svg>Subindo</span>' +
+    '<span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#00a888" stroke-width="2"/></svg>Descendo</span>' +
+    '<span><svg width="20" height="12"><rect width="20" height="12" fill="rgba(111,207,126,0.25)" stroke="#6FCF7E" stroke-dasharray="3 2"/></svg>Tolerância ±' + fmt(tol,2) + ' mmHg</span></div>';
+}
+
+/* ---------- vista da coleta ---------- */
+let calChaveRender = '';
+function calColRender(forcar){
+  const topo = document.getElementById('calTopo'), agora = document.getElementById('calAgora'), corpo = document.getElementById('calCorpo');
+  const c = calCol;
+  const chave = c ? [c.etapa, c.passo, c.patamar, !!c.pausadoEm, c.res && c.res.aprovado].join('|') : 'sem|' + calProximaEtapa() + '|' + calMsgFinal;
+  if(!forcar && chave === calChaveRender) return;
+  calChaveRender = chave;
+
+  if(!c){
+    const prox = calProximaEtapa();
+    topo.innerHTML = calMacroHtml(0);
+    let ag;
+    if(calMsgFinal && /descartada/i.test(calMsgFinal))
+      ag = calAgoraHtml('err', CI.alerta, 'COLETA ENCERRADA', 'Coleta descartada', calMsgFinal, '');
+    else if(calMsgFinal)
+      ag = calAgoraHtml('ok', CI.okG, 'CONCLUÍDO', 'Etapa concluída', calMsgFinal, '');
+    else ag = '';
+    if(prox === 1 || prox === 2){
+      ag += calAgoraHtml('', CI.medir, 'PRÓXIMA ETAPA', prox + '. ' + CAL_ETAPAS[prox-1],
+        prox === 1 ? 'Confere o zero e o ruído dos dois sensores com a linha sem pressão e sem fluxo. Vale até desconectar, a placa zerar de novo ou 30 min.'
+                   : 'Com a saída tampada não há fluxo: a pressão no estrangulamento do Venturi é igual à da entrada, e P2 pode ser ajustado para bater com P1. Leva cerca de 5 min com a seringa.',
+        '<button class="cal-btn big" data-acao="iniciar" data-etapa="' + prox + '">Começar etapa ' + prox + '</button>');
+    } else if(prox === 3 || prox === 4){
+      ag += calAgoraHtml('pausa', CI.lock, 'PRÓXIMA ETAPA', prox + '. ' + CAL_ETAPAS[prox-1],
+        'Esta etapa entra na próxima revisão do painel (mesma estrutura de passos, com o valor do manômetro de referência e o número do certificado). ' +
+        'Sem fluxo, o manômetro de referência pode ficar em qualquer ponto da linha (por exemplo na entrada de teste): ele mede a mesma pressão que P1 e P2.', '');
+    } else {
+      ag += calAgoraHtml('ok', CI.okG, 'TUDO FEITO', 'Calibração completa', 'Todas as etapas aplicadas.', '');
+    }
+    agora.innerHTML = ag;
+    corpo.innerHTML = '';
+    return;
+  }
+
+  topo.innerHTML = calMacroHtml(c.etapa) + calStepperHtml(c);
+  const np = CAL_PASSOS[c.etapa].length;
+  const rot = 'AGORA · PASSO ' + (c.passo + 1) + ' DE ' + np;
+  let ag = '', cp = '';
+
+  if(c.pausadoEm){
+    ag = calAgoraHtml('pausa', CI.pausa, rot + ' · PAUSADA', 'Coleta pausada', '<span id="calPausaTxt"></span>', '');
+    cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+  } else if(c.passo === 0){
+    ag = calAgoraHtml('', CI.medir, rot, 'Conferir as condições',
+      'Tudo verde para começar. ' + (c.etapa === 2 ? 'A etapa 1 (zero e ruído) precisa estar válida.' : ''),
+      '<button class="cal-btn big" data-acao="comecar" id="calComecar">Começar</button>');
+    cp = '<div class="cal-cx"><h3>Condições</h3><div class="cal-crit" id="calCond"></div>' + CAL_CANCELAR + '</div>';
+  } else if(c.etapa === 1){
+    if(c.passo === 1){
+      ag = calAgoraHtml('', CI.aberta, rot, 'Deixe a linha sem pressão e sem fluxo',
+        'Válvula de escape aberta (ou linha aliviada para a atmosfera) e nenhum gás passando. Os dois sensores devem ler perto de 0. Depois clique em Feito.',
+        '<button class="cal-btn big" data-acao="feito">Feito</button>');
+      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+    } else if(c.passo === 2){
+      ag = '<div id="calAgoraVivo"></div>';
+      cp = '<div class="cal-cx">' + calSegurarBloco('Linha sem pressão (|P1| e |P2| até ' + fmt(CAL.ZERO_MAX,2) + ')') + CAL_CANCELAR + '</div>';
+    } else {
+      ag = calAgoraHtml('ok', CI.okG, rot, 'Zero e ruído aprovados',
+        'Zero P1 <b>' + fmt(c.zero.z1,2) + '</b> · P2 <b>' + fmt(c.zero.z2,2) + '</b> mmHg · oscilação ' + fmt(c.zero.ruido,3) + ' mmHg. Concluir aplica este ajuste fino do zero no painel.',
+        '<button class="cal-btn big" data-acao="concluir1">Concluir</button>');
+      cp = '<div class="cal-cx">' + CAL_VIVO + CAL_CANCELAR + '</div>';
+    }
+  } else if(c.etapa === 2){
+    if(c.passo === 1){
+      ag = '<div id="calAgoraVivo"></div>';
+      cp = '<div class="cal-cx">' + calSegurarBloco('Linha sem pressão (|P1| e |P2| até ' + fmt(CAL.ZERO_MAX,2) + ')') + CAL_CANCELAR + '</div>';
+    } else if(c.passo === 2){
+      ag = calAgoraHtml('', CI.tampa, rot, 'Tampe a saída do insuflador',
+        'Sem saída não há fluxo, e a pressão no estrangulamento do Venturi fica igual à da entrada: P1 e P2 medem a mesma pressão. ' +
+        'Confira também que <b>não há válvula fechada entre a seringa e os dois sensores</b>. Depois clique em Feito.',
+        '<button class="cal-btn big" data-acao="feito">Feito</button>');
+      cp = '<div class="cal-cx">' + CAL_VIVO + '<div class="cal-nota">A vedação é conferida em cada patamar: pressão caindo = vazamento, e o ponto não é gravado.</div>' + CAL_CANCELAR + '</div>';
+    } else if(c.passo === 3){
+      const trilha = '<div class="cal-trilha">' + CAL.PATAMARES.map(([a,d],i)=>{
+        const cls = i < c.patamar ? 'ok' : i === c.patamar ? 'at' : 'bl';
+        return '<div class="p ' + cls + '">' + (cls === 'ok' ? '✓ ' : '') + d + '<b>' + a + '</b></div>'; }).join('') + '</div>';
+      const f = calFaixa(CAL.PATAMARES[c.patamar][0]);
+      ag = '<div id="calAgoraVivo"></div>';
+      cp = '<div class="cal-cx"><h3>Patamares</h3>' + trilha + calSegurarBloco('Pressão perto do alvo (' + fmt(f.min,1) + ' a ' + fmt(f.max,1) + ' mmHg)') + CAL_CANCELAR + '</div>';
+    } else if(c.passo === 4){
+      ag = '<div id="calAgoraVivo"></div>';
+      cp = '<div class="cal-cx">' + calSegurarBloco('Linha sem pressão (|P1| e |P2| até ' + fmt(CAL.ZERO_MAX,2) + ')') + CAL_CANCELAR + '</div>';
+    } else {
+      const r = c.res;
+      const falhas = r.crit.filter(x => !x.ok);
+      if(r.aprovado){
+        ag = calAgoraHtml('ok', CI.okG, rot, 'Coleta aprovada — aplique a equalização',
+          'O P2 lia <b>' + fmt((1/r.aj.g - 1)*100, 2) + ' %</b> em relação ao P1. Com a correção, todos os pontos ficam dentro de ±' + fmt(CAL.RES_MAX,2) +
+          ' mmHg (maior erro ' + fmt(r.aj.resMax,3) + '). Aplicar pede confirmação e acende a etapa 3.',
+          '<button class="cal-btn big" data-acao="aplicar">Aplicar</button>');
+      } else {
+        ag = calAgoraHtml('err', CI.alerta, rot + ' · REPROVADA', 'Coleta reprovada — não dá para aplicar',
+          falhas.map(x => '<b>' + x.txt.replace(/\s*\(.*\)$/, '') + ':</b> ' + CAL_O_QUE_FAZER[x.k]).join('<br>'),
+          '<button class="cal-btn big" data-acao="recomecar">Recomeçar etapa</button>');
+      }
+      const crit = '<div class="cal-crit">' + r.crit.map(x => (x.ok ? CI.ok : CI.no) + '<span class="' + (x.ok ? '' : 'r') + '">' + x.txt + '</span><b class="' + (x.ok ? '' : 'r') + '">' + x.v + '</b>').join('') + '</div>';
+      const tab = '<table class="cal-pts"><thead><tr><th>#</th><th>ALVO</th><th>P1</th><th>P2 BRUTO</th><th>P2 CORRIGIDO</th><th>ERRO</th></tr></thead><tbody>' +
+        r.pts.map((p,i)=>'<tr><td>' + (i+1) + '</td><td>' + p.alvo + ' ' + p.dir + '</td><td>' + fmt(p.x,2) + '</td><td>' + fmt(p.y,2) + '</td><td>' + fmt(r.aj.g*p.y,2) + '</td><td>' + (r.aj.res[i] >= 0 ? '+' : '') + fmt(r.aj.res[i],3) + '</td></tr>').join('') + '</tbody></table>';
+      cp = '<div class="cal-cx"><div class="cal-res"><div><h3>Erro de cada ponto com a correção ' + (r.aprovado ? 'aplicada' : 'calculada') + '</h3>' + calGraficoErro(r.pts, r.aj.res) + '</div>' +
+        '<div><h3>Critérios</h3>' + crit + '<details class="cal-det"><summary>Ver tabela dos pontos (valores menos o zero inicial)</summary>' + tab + '</details>' +
+        '<div class="cal-acoes">' + (r.aprovado ? '' : '<button class="cal-btn" disabled>Aplicar</button>') +
+        '<button class="cal-btn sec" data-acao="recomecar">' + (r.aprovado ? 'Descartar e refazer' : 'Recomeçar') + '</button>' +
+        '<button class="cal-btn sec" data-acao="csvcoleta">Salvar coleta (CSV)</button><button class="cal-btn perigo" data-acao="cancelar">Sair sem aplicar</button></div>' +
+        (r.aprovado ? '' : '<div class="cal-nota">O botão Aplicar fica desligado enquanto houver critério vermelho. A coleta reprovada pode ser salva para análise, mas não muda a calibração.</div>') +
+        '</div></div></div>';
+    }
+  }
+  agora.innerHTML = ag; corpo.innerHTML = cp;
+  calColAtualizar();
+}
+document.getElementById('vistaColeta').addEventListener('click', e=>{
+  const b = e.target.closest('[data-acao]'); if(!b || b.disabled) return;
+  const a = b.dataset.acao, c = calCol;
+  if(a === 'iniciar'){ calMsgFinal = null; calIniciar(+b.dataset.etapa); }
+  else if(a === 'cancelar'){ if(!c || c.passo === 0 || confirm('Cancelar a coleta? Os pontos gravados serão perdidos.')) calCancelar(null); }
+  else if(a === 'comecar' && c){
+    if(calCondicoes().every(x => x[1]) && (c.etapa !== 2 || calEtapa1Valida())){ c.passo = 1; calAmostras = []; calColRender(true); }
+  }
+  else if(a === 'feito' && c){ c.passo++; c.estavelDesde = 0; calAmostras = []; calColRender(true); }
+  else if(a === 'concluir1') calConcluirEtapa1();
+  else if(a === 'aplicar') calAplicarG2();
+  else if(a === 'recomecar' && c){ const et = c.etapa; calIniciar(et); }
+  else if(a === 'csvcoleta' && c) calCsvColeta(c);
+});
+
+/* atualização ao vivo (5 Hz) sem reconstruir os botões */
+function calColAtualizar(){
+  const c = calCol;
+  const set = (id, txt) => { const e = document.getElementById(id); if(e) e.textContent = txt; };
+  const m = calMedir(1000);
+  const v1 = m.s1.media, v2 = m.s2.media;
+  const d = n => Number.isFinite(n) ? n.toFixed(2) : '--';
+  set('calV1', d(v1)); set('calV2', d(v2)); set('calVd', d(v2 - v1));
+  if(!c) return;
+  if(c.pausadoEm) set('calPausaTxt', c.pausaMotivo + '. A coleta continua sozinha quando voltar; descarta em ' + Math.max(0, Math.ceil((CAL.PAUSA_MAX_MS - (performance.now() - c.pausadoEm))/1000)) + ' s.');
+  if(c.passo === 0){
+    const el = document.getElementById('calCond');
+    if(el){
+      const cond = calCondicoes().slice();
+      if(c.etapa === 2) cond.push(['Etapa 1 (zero e ruído) válida', calEtapa1Valida(), calEtapa1Valida() ? 'ok' : 'refazer a etapa 1']);
+      el.innerHTML = cond.map(x => (x[1] ? CI.ok : CI.no) + '<span class="' + (x[1] ? '' : 'r') + '">' + x[0] + '</span><b class="' + (x[1] ? '' : 'r') + '">' + x[2] + '</b>').join('');
+      const ok = cond.every(x => x[1]);
+      const btn = document.getElementById('calComecar'); if(btn) btn.disabled = !ok;
+    }
+  }
+  const av = c.av, agv = document.getElementById('calAgoraVivo');
+  if(document.getElementById('calCvA')){
+    const ic = (id, ok, esp) => { const e = document.getElementById(id); if(e) e.innerHTML = esp ? CI.wait : ok ? CI.ok : CI.no; };
+    const enchendo = !av || av.m.dur < CAL.JANELA_MS * 0.8;
+    if(av){
+      set('calCvA', fmt(av.crit.alvo.v, 2)); set('calCvO', fmt(av.crit.osc.v, 3)); set('calCvI', fmt(av.crit.incl.v, 3));
+      ic('calCiA', av.crit.alvo.ok, enchendo); ic('calCiO', av.crit.osc.ok, enchendo); ic('calCiI', av.crit.incl.ok, enchendo);
+      ['A','O','I'].forEach((k,i)=>{ const ok = [av.crit.alvo.ok, av.crit.osc.ok, av.crit.incl.ok][i];
+        const t = document.getElementById('calCt' + k); if(t) t.className = (ok || enchendo) ? '' : 'r';
+        const v = document.getElementById('calCv' + k); if(v) v.className = (ok || enchendo) ? '' : 'r'; });
+    }
+    const seg = c.estavelDesde ? Math.min(CAL.SEGURAR_MS, performance.now() - c.estavelDesde) : 0;
+    set('calCvT', fmt(seg/1000, 1) + ' s'); ic('calCiT', seg >= CAL.SEGURAR_MS, !seg);
+    set('calSegTxt', (seg ? 'Segurando: ' : 'Aguardando: ') + fmt(seg/1000,1) + ' s de ' + fmt(CAL.SEGURAR_MS/1000,1) + ' s');
+    const b = document.getElementById('calSegBarra'); if(b) b.style.width = (100 * seg / CAL.SEGURAR_MS) + '%';
+  }
+  if(agv && av !== undefined){
+    const np = CAL_PASSOS[c.etapa].length, rot = 'AGORA · PASSO ' + (c.passo + 1) + ' DE ' + np;
+    let tipo = '', ic = CI.seringa, tx, sub;
+    const enchendo = !av || av.m.dur < CAL.JANELA_MS * 0.8;
+    const zeroPasso = (c.etapa === 1 && c.passo === 2) || (c.etapa === 2 && (c.passo === 1 || c.passo === 4));
+    if(zeroPasso){
+      ic = CI.aberta;
+      tx = c.etapa === 2 && c.passo === 4 ? 'Alivie a pressão e destampe a saída' : 'Mantenha a linha sem pressão e sem fluxo';
+      sub = c.etapa === 2 && c.passo === 4 ? 'Volte a linha a 0 mmHg (sem fluxo) para conferir se o zero não mudou durante a coleta.' : 'Medindo o zero dos dois sensores.';
+    } else {
+      const [alvo] = CAL.PATAMARES[c.patamar];
+      tx = 'Suba para cerca de ' + alvo + ' mmHg e segure';
+      sub = 'Pressurize com a seringa e trave. O ponto é gravado sozinho com ' + (CAL.SEGURAR_MS/1000) + ' s de pressão parada.';
+      if(CAL.PATAMARES[c.patamar][1] === '↓') tx = 'Baixe para cerca de ' + alvo + ' mmHg e segure';
+    }
+    let rotX = rot;
+    if(av && !enchendo && !av.crit.tudo){
+      tipo = 'err'; ic = CI.alerta; rotX = rot + ' · O TEMPO RECOMEÇOU';
+      if(!av.crit.alvo.ok){
+        if(zeroPasso){ tx = 'Pressão na linha'; sub = 'P1 ou P2 longe de 0 (' + fmt(av.p1,2) + ' / ' + fmt(av.p2,2) + ' mmHg). Alivie a linha.'; }
+        else { const f = calFaixa(CAL.PATAMARES[c.patamar][0]);
+          tx = av.p1 < f.min ? 'Pressão baixa — suba mais' : 'Pressão alta — baixe um pouco';
+          sub = 'O alvo aceita de ' + fmt(f.min,1) + ' a ' + fmt(f.max,1) + ' mmHg; agora está em ' + fmt(av.p1,2) + '.'; }
+      } else if(!av.crit.incl.ok){
+        tx = av.crit.incl.v < 0 ? 'Pressão caindo — verifique vazamento' : 'Pressão subindo — espere estabilizar';
+        sub = (av.crit.incl.v < 0 ? 'A pressão caiu ' : 'A pressão subiu ') + fmt(Math.abs(av.crit.incl.v),2) + ' mmHg por segundo. ' +
+              (av.crit.incl.v < 0 ? 'Confira a tampa da saída e as conexões da seringa.' : 'Trave a seringa e espere parar.');
+      } else if(!av.crit.osc.ok){
+        tx = 'Pressão oscilando — segure firme';
+        sub = 'Oscilação de ' + fmt(av.crit.osc.v,3) + ' mmHg. Trave a seringa e não encoste nas mangueiras.';
+      }
+    } else if(av && av.crit.tudo){ tipo = 'ok'; ic = CI.okG; rotX = rot + ' · SEGURANDO'; }
+    const html = calAgoraHtml(tipo, ic, rotX, tx, sub, '');
+    if(agv.dataset.h !== html){ agv.innerHTML = html; agv.dataset.h = html; }
+  }
+}
+setInterval(()=>{
+  if(calCol && performance.now() - calUltimo.t > 300) calPasso(performance.now());   // sem quadros: pausa e descarte também andam
+  if(calVista === 'coleta'){ calColRender(false); calColAtualizar(); }
+}, 200);
+
+/* ---------- abas ---------- */
+function calVistaIr(v){
+  calVista = v;
+  document.querySelectorAll('#calAbas button').forEach(b => b.classList.toggle('at', b.dataset.vista === v));
+  document.getElementById('vistaPainel').hidden = v !== 'painel';
+  document.getElementById('vistaColeta').hidden = v !== 'coleta';
+  if(v === 'coleta') calColRender(true); else calCardRender();
+  window.scrollTo(0, 0);
+}
+document.getElementById('calAbas').addEventListener('click', e=>{
+  const b = e.target.closest('button'); if(!b) return;
+  if(b.dataset.vista === 'coleta') calComSenha(()=>calVistaIr('coleta'));
+  else calVistaIr('painel');
+});
+
+/* ---------- card no painel ---------- */
+function calCardRender(){
+  const prox = calProximaEtapa();
+  const resumo = document.getElementById('calResumo');
+  resumo.textContent = prox ? 'Etapa ' + prox + ' de 4 pendente' : 'Calibrado';
+  resumo.className = 'vent-estado ' + (prox ? 'pend' : 'ok');
+  document.getElementById('calDetails').classList.toggle('pendente', !calG2Aplicado());
+  const dt = s => s ? new Date(s).toLocaleString('pt-BR') : '';
+  const z = calSessao.zero;
+  const ventAviso = calVentDesatualizado()
+    ? '<div class="cal-txt" style="color:#E7B93C"><b style="color:#E7B93C">A calibração da vazão foi feita com outra equalização P1/P2.</b> Refaça a calibração do Venturi.</div>' : '';
+  document.getElementById('calCardCorpo').innerHTML =
+    calMacroHtml(0) +
+    '<div class="cal-txt">A calibração <b>corrige a medida</b>: vale para o alarme, a vazão, o CSV e os manômetros. As etapas acendem uma depois da outra; a próxima só libera quando a anterior for aprovada e aplicada. A calibração da vazão (Venturi) vem <b>depois</b> da etapa 2.</div>' + ventAviso +
+    '<div class="cal-vals">' +
+      '<div class="v"><div class="k">Equalização P1 e P2</div>' + (cal.g2Info
+          ? '<div class="n ok">G2 ' + fmt(cal.g2,4) + '</div>Feita em ' + dt(cal.g2Info.data) + '. Maior erro ' + fmt(cal.g2Info.resMax,3) + ' mmHg.'
+          : '<div class="n pend">não feita</div>') + ' Faz o P2 ler igual ao P1 com a mesma pressão; é o que deixa a vazão certa. Não precisa de referência.</div>' +
+      '<div class="v"><div class="k">Ganho contra a referência</div>' + (cal.g1Info
+          ? '<div class="n ok">G1 ' + fmt(cal.g1,4) + '</div>Feito em ' + dt(cal.g1Info.data) + '.'
+          : '<div class="n ' + (calG2Aplicado() ? 'pend' : 'bloq') + '">' + (calG2Aplicado() ? 'não feito' : 'bloqueado') + '</div>') + ' Corrige P1 e P2 juntos para bater com um manômetro calibrado (com certificado).</div>' +
+      '<div class="v"><div class="k">Ajuste fino do zero (painel)</div>' + (z && calEtapa1Valida()
+          ? '<div class="n ok">' + fmt(z.z1,2) + ' / ' + fmt(z.z2,2) + '</div>P1 / P2 em mmHg, medido nesta conexão.'
+          : '<div class="n pend">' + (z ? fmt(z.z1,2) + ' / ' + fmt(z.z2,2) : 'não medido') + '</div>') + ' Correção pequena por cima do zero da placa, feita na etapa 1.</div>' +
+    '</div>' +
+    '<div class="cal-acoes">' + (prox ? '<button class="cal-btn big" id="calContinuar">Continuar: ' + prox + '. ' + CAL_ETAPAS[prox-1] + '</button>' : '') +
+      '<button class="cal-btn sec" id="calRelatorio">Exportar relatório (CSV)</button>' +
+      '<button class="cal-btn sec" id="calExportar">Exportar calibração</button>' +
+      '<button class="cal-btn sec" id="calImportarBtn">Importar</button>' +
+      '<button class="cal-btn perigo" id="calDesfazer">Desfazer calibração</button></div>' +
+    '<div class="cal-nota">Placa: <b>' + (cal.placa ? cal.placa.replace(/[<>&]/g,'') : 'sem rótulo') + '</b> <a href="#" id="calPlaca" style="color:#BFD8E2">alterar</a> · ' +
+      'A calibração fica salva neste navegador. Os valores nunca são digitados: só a coleta aplica. Alterar pede a senha do fabricante.</div>' +
+    '<details class="cal-det"><summary>Ver detalhes técnicos (fórmula e coeficientes)</summary><div class="cal-txt">' +
+      '<code>P1 = G1 × (P1 bruto − z1)</code> · <code>P2 = G1 × G2 × (P2 bruto − z2)</code><br>' +
+      'G1 = ' + fmt(cal.g1,5) + ' · G2 = ' + fmt(cal.g2,5) + ' · z1 = ' + (z ? fmt(z.z1,3) : '0') + ' · z2 = ' + (z ? fmt(z.z2,3) : '0') + ' mmHg<br>' +
+      'G2 sai da reta pela origem (P2 − zero) × G2 ≈ (P1 − zero) com a saída tampada: sem fluxo a pressão estática é a mesma na entrada e no estrangulamento do Venturi. ' +
+      'O alarme, a vazão e os filtros usam os valores corrigidos; o CSV grava também os valores sem calibração.</div></details>';
+  const on = (id, fn) => { const e = document.getElementById(id); if(e) e.onclick = fn; };
+  on('calContinuar', ()=> calComSenha(()=>{ calVistaIr('coleta'); }));
+  on('calRelatorio', calRelatorio);
+  on('calExportar', calExportar);
+  on('calImportarBtn', ()=> calComSenha(()=>document.getElementById('calImportar').click()));
+  on('calDesfazer', ()=> calComSenha(()=>{
+    if(!confirm('Desfazer toda a calibração (G1 e G2 voltam a 1,0000)?\nA calibração da vazão terá que ser refeita.')) return;
+    cal = { versao:1, g1:1, g2:1, g1Info:null, g2Info:null, verifInfo:null, placa:cal.placa };
+    calSalvar(); calCardRender(); if(typeof ventRenderTudo === 'function') ventRenderTudo();
+  }));
+  on('calPlaca', (e)=>{ e.preventDefault(); calComSenha(()=>{
+    const v = prompt('Rótulo da placa / número de série:', cal.placa || '');
+    if(v !== null){ cal.placa = v.trim().slice(0, 40); calSalvar(); calCardRender(); } }); });
+}
+document.getElementById('calImportar').addEventListener('change', async e=>{
+  const f = e.target.files[0]; e.target.value = ''; if(!f) return;
+  try{
+    const o = calValidar(JSON.parse(await f.text()));
+    if(!o) throw new Error('arquivo inválido');
+    if(!confirm('Importar a calibração de "' + (o.placa || 'sem rótulo') + '"?\nG1 = ' + fmt(o.g1,4) + ' · G2 = ' + fmt(o.g2,4))) return;
+    cal = o; calSalvar(); calCardRender(); if(typeof ventRenderTudo === 'function') ventRenderTudo();
+  }catch(err){ alert('Não foi possível importar: ' + err.message); }
+});
+function calBaixar(nome, texto, tipo){
+  const blob = new Blob([texto], { type:tipo });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = nome; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 2000);
+}
+function calCarimbo(){ const d = new Date(), z = n => String(n).padStart(2,'0'); return d.getFullYear() + z(d.getMonth()+1) + z(d.getDate()) + '_' + z(d.getHours()) + z(d.getMinutes()); }
+function calNomePlaca(){ return (cal.placa || 'placa').replace(/[^A-Za-z0-9_-]+/g, '_'); }
+function calExportar(){ calBaixar('calibracao_' + calNomePlaca() + '_' + calCarimbo() + '.json', JSON.stringify(cal, null, 2), 'application/json'); }
+function calRelatorio(){
+  const L = [];
+  L.push('# Relatório de calibração das pressões - Painel Serial');
+  L.push('Placa;' + (cal.placa || ''));
+  L.push('Gerado em;' + new Date().toLocaleString('pt-BR'));
+  L.push('G1 (ganho contra referência);' + fmt(cal.g1,5) + ';' + (cal.g1Info ? cal.g1Info.data : 'não feito'));
+  L.push('G2 (equalização P2->P1);' + fmt(cal.g2,5) + ';' + (cal.g2Info ? cal.g2Info.data : 'não feita'));
+  if(cal.g2Info){
+    const g = cal.g2Info;
+    L.push('Maior erro (mmHg);' + fmt(g.resMax,3)); L.push('Histerese (mmHg);' + fmt(g.hist,3));
+    L.push('Intercepto (mmHg);' + fmt(g.a,3)); L.push('Deriva do zero (mmHg);' + fmt(g.deriva,3));
+    L.push('Zero inicial P1;P2;' + fmt(g.z0.z1,3) + ';' + fmt(g.z0.z2,3)); L.push('Zero final P1;P2;' + fmt(g.zf.z1,3) + ';' + fmt(g.zf.z2,3));
+    L.push(''); L.push('ponto;alvo;sentido;P1_mmHg;P2_mmHg;P1_menos_zero;P2_menos_zero;P2_corrigido;erro_mmHg;oscilacao;inclinacao_mmHg_s');
+    g.pts.forEach((p,i)=>{ const x = p.p1 - g.z0.z1, y = p.p2 - g.z0.z2;
+      L.push([i+1, p.alvo, p.dir === '↑' ? 'sobe' : 'desce', fmt(p.p1,3), fmt(p.p2,3), fmt(x,3), fmt(y,3), fmt(g.g*y,3), fmt(g.g*y - x,3), fmt(p.desvio,3), fmt(p.incl,3)].join(';')); });
+  }
+  calBaixar('relatorio_calibracao_' + calNomePlaca() + '_' + calCarimbo() + '.csv', '﻿' + L.join('\r\n'), 'text/csv;charset=utf-8');
+}
+function calCsvColeta(c){
+  const L = ['# Coleta da etapa ' + c.etapa + ' (' + (c.res ? (c.res.aprovado ? 'aprovada' : 'REPROVADA') : 'incompleta') + ') - placa ' + (cal.placa || ''),
+             'zero_inicial;' + (c.z0 ? fmt(c.z0.z1,3) + ';' + fmt(c.z0.z2,3) : ''), 'zero_final;' + (c.zf ? fmt(c.zf.z1,3) + ';' + fmt(c.zf.z2,3) : ''),
+             c.res ? 'G2_calculado;' + fmt(c.res.aj.g,5) : '', '', 'ponto;alvo;sentido;P1_mmHg;P2_mmHg;oscilacao;inclinacao_mmHg_s'];
+  c.pts.forEach((p,i)=> L.push([i+1, p.alvo, p.dir === '↑' ? 'sobe' : 'desce', fmt(p.p1,3), fmt(p.p2,3), fmt(p.desvio,3), fmt(p.incl,3)].join(';')));
+  if(c.res) c.res.crit.forEach(x => L.push('criterio;' + x.txt + ';' + (x.ok ? 'ok' : 'REPROVADO') + ';' + x.v));
+  calBaixar('coleta_etapa' + c.etapa + '_' + calNomePlaca() + '_' + calCarimbo() + '.csv', '﻿' + L.join('\r\n'), 'text/csv;charset=utf-8');
+}
+calCardRender();
+setInterval(()=>{ if(calVista === 'painel') { const k = [calProximaEtapa(), calEtapa1Valida(), calVentDesatualizado()].join('|'); if(k !== calCardChave){ calCardChave = k; calCardRender(); } } }, 1000);
+let calCardChave = '';
 
 /* service worker (permite instalar como app no Chrome/Edge) */
 if('serviceWorker' in navigator && location.protocol.startsWith('http')){
