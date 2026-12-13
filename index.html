@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r44
+  Rev: r46
   Changelog:
+    r46 - Tela inteira: selo de temperatura grande (~42 px em Full HD, termômetro
+          maior) e acima do manômetro, sem cobrir o mostrador. Tela principal igual.
+    r45 - Manômetros em tela inteira: clique em qualquer manômetro e os três
+          ocupam a tela toda (cobrindo cards e abas, com tela cheia do
+          navegador). Volta com o botão Voltar, a tecla Esc ou outro clique.
+          Avisos de pressostato/sobrepressão continuam aparecendo por cima.
     r44 - Temperatura dos dois SP160 (quadro 0xAA, 1 por segundo; G491 r29,
           G431 r28, ESP32 r6): selo sobre os manômetros P1 e P2 e colunas
           T_P1_C / T_P2_C no CSV.
@@ -305,8 +311,30 @@
     border-radius:50%;
   }
   .gauge-card{ position:relative; }
+  /* r45: manômetros em tela inteira (clique num manômetro; Esc, o botão Voltar ou novo clique voltam) */
+  .gauges .gauge-card{ cursor:zoom-in; }
+  body.modo-manometros{ overflow:hidden; }
+  body.modo-manometros .layout > .gauges{
+    position:fixed; inset:0; z-index:40; background:var(--bg);
+    flex-direction:row; flex-wrap:wrap; align-items:center; justify-content:center; align-content:center;
+    gap:1.5vw; padding:2vh 1.5vw; box-sizing:border-box; top:0; max-width:none; margin:0;
+  }
+  body.modo-manometros .layout > .gauges .gauge-card{ width:min(30vw, 86vh); cursor:zoom-out; }
+  .temp-sens .termo-grande{ display:none; }
+  /* r46: na tela inteira o selo fica grande e acima do manômetro (na tela principal, igual) */
+  body.modo-manometros .temp-sens{ top:auto; bottom:100%; margin-bottom:0.8vh; right:2%; gap:8px;
+    font-size:clamp(20px, 2vw, 34px); padding:6px 16px 6px 12px; border-radius:22px; border-width:1.5px; }
+  body.modo-manometros .temp-sens b{ font-size:clamp(24px, 2.4vw, 42px); }
+  body.modo-manometros .temp-sens .termo-peq{ display:none; }
+  body.modo-manometros .temp-sens .termo-grande{ display:block; width:1.5em; height:1.5em; }
+  @media (max-aspect-ratio: 4/3){ body.modo-manometros .layout > .gauges .gauge-card{ width:min(46vw, 44vh); } }
+  .tela-cheia-sair{ display:none; position:fixed; top:14px; right:16px; z-index:41; align-items:center; gap:8px;
+    background:rgba(10,27,34,0.85); color:#F5F5F0; border:1px solid rgba(255,255,255,0.35); border-radius:10px;
+    padding:9px 16px; font-weight:700; font-size:14px; cursor:pointer; }
+  .tela-cheia-sair svg{ width:16px; height:16px; }
+  body.modo-manometros .tela-cheia-sair{ display:flex; }
   .temp-sens{ position:absolute; top:2%; right:0; display:flex; align-items:center; gap:4px; font-size:13px; color:#DCE8EC; background:rgba(10,27,34,0.75); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:3px 9px; }
-  .temp-sens svg{ width:14px; height:14px; color:#E7B93C; }
+  .temp-sens svg{ width:1.1em; height:1.1em; color:#E7B93C; }
   .temp-sens b{ font-family:monospace; font-size:14px; color:#F5F5F0; }
   .temp-sens.velho b{ color:#BFD8E2; }
   .temp-sens[hidden]{ display:none; }
@@ -704,8 +732,9 @@
 
   <div class="layout" id="vistaPainel">
   <div class="gauges">
-    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens" id="tempP1" hidden title="Temperatura do sensor P1 (SP160)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><b>--</b> °C</div></div>
-    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens" id="tempP2" hidden title="Temperatura do sensor P2 (SP160)"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens" id="tempP1" hidden title="Temperatura do sensor P1 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens" id="tempP2" hidden title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <button class="tela-cheia-sair" id="telaCheiaSair" title="Voltar (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2 V6 H2 M10 2 V6 H14 M6 14 V10 H2 M10 14 V10 H14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Voltar</button>
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas></div>
   </div>
 
@@ -1629,6 +1658,19 @@ function processarBytes(bytes){
     onQuadro(decodPressao(r1, escala), decodPressao(r2, escala), (rv & 0x1FFF)/10, estadoPressao(r1), estadoPressao(r2));
   }
 }
+
+/* r45: manômetros em tela inteira */
+function telaCheia(entrar){
+  document.body.classList.toggle('modo-manometros', entrar);
+  try{
+    if(entrar && !document.fullscreenElement && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
+    if(!entrar && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(()=>{});
+  }catch(e){}
+}
+document.querySelectorAll('.gauges .gauge-card').forEach(c => c.addEventListener('click', ()=> telaCheia(!document.body.classList.contains('modo-manometros'))));
+document.getElementById('telaCheiaSair').addEventListener('click', e => { e.stopPropagation(); telaCheia(false); });
+document.addEventListener('keydown', e => { if(e.key === 'Escape' && document.body.classList.contains('modo-manometros')) telaCheia(false); });
+document.addEventListener('fullscreenchange', ()=>{ if(!document.fullscreenElement && document.body.classList.contains('modo-manometros')) telaCheia(false); });
 
 /* r44: temperatura dos sensores (quadro 0xAA, 1 por segundo) */
 const tempSens = { t1:NaN, t2:NaN, t:0 };
