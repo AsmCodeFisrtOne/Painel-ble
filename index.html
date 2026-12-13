@@ -1,8 +1,24 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r51
+  Rev: r53
   Changelog:
+    r53 - Barra de abas só com "Painel" e "Diário de bordo". As calibrações abrem
+          pelos cartões (Calibração das pressões; Método de medição da vazão →
+          Calibrar / Comparação), sempre com senha. Diário de bordo: anotações
+          por data e hora com título e texto, salvamento automático, busca,
+          inserir o estado atual do painel, roteiro de ensaio, exportar texto,
+          imprimir/PDF, backup e restauração (JSON). Botão "Gerar relatório final":
+          documento só com dados (identificação, leituras, filtros, calibração
+          das pressões, Venturi, válvula com curva, comparação com o comercial,
+          capturas do analisador e anotações do dia/todas), pronto para PDF.
+    r52 - Tela principal: o cartão de calibração do Venturi saiu; ficam Método de
+          medição da vazão, Calibração das pressões, Filtros e Analisador.
+          Nova aba "Calibração da vazão" (senha) com três partes: Venturi (o
+          cartão de antes), Válvula (estimada) e Comparação com o comercial
+          (rotâmetro como referência: registra rotâmetro e visor do comercial,
+          com nosso Venturi/válvula na mesma linha; gráfico de erro e CSV).
+          Cada método abre a sua calibração pelo botão "Calibrar este método".
     r51 - Vazão pela válvula (método do comercial): nova aba com senha, guiada em 6
           etapas (preparação, achar a abertura com rampa, 20 pontos na subida,
           20 na descida, verificação do escoamento bloqueado, resultado com
@@ -529,6 +545,30 @@
   .vm-n{ font-family:monospace; font-size:28px; color:#F5F5F0; margin:6px 0; } .vm-n small{ font-size:14px; }
   .vm-txt{ font-size:12.5px; line-height:1.5; color:#DCE8EC; } .vm-dif{ font-size:13px; color:#DCE8EC; } .vm-dif b{ color:#F5F5F0; }
   @media (max-width:900px){ .vm-ops{ grid-template-columns:1fr; } }
+  .dia-grid{ display:grid; grid-template-columns:340px 1fr; gap:14px; } @media (max-width:1000px){ .dia-grid{ grid-template-columns:1fr; } }
+  .dia-esq{ max-height:calc(100vh - 220px); overflow:auto; }
+  .dia-busca{ width:100%; box-sizing:border-box; margin:10px 0; padding:8px 10px; border-radius:8px; border:1px solid rgba(255,255,255,0.3); background:#0A1B22; color:#F5F5F0; font-size:13px; }
+  .dia-dia{ margin:12px 0 4px; font-size:12px; font-weight:700; color:#E7B93C; text-transform:capitalize; }
+  .dia-item{ display:block; width:100%; text-align:left; background:rgba(0,0,0,0.15); border:1px solid transparent; border-radius:8px; padding:8px 10px; margin-bottom:6px; color:#DCE8EC; cursor:pointer; font-size:13px; }
+  .dia-item.at{ border-color:#E7B93C; background:rgba(231,185,60,0.12); } .dia-item b{ color:#F5F5F0; margin-left:6px; }
+  .dia-hora{ font-family:monospace; color:#BFD8E2; } .dia-res{ display:block; font-size:12px; color:#BFD8E2; margin-top:3px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .dia-cab{ display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; }
+  .dia-cab input{ background:#0A1B22; color:#F5F5F0; border:1px solid rgba(255,255,255,0.3); border-radius:6px; padding:4px 6px; margin-left:6px; color-scheme:dark; }
+  .dia-salvo{ font-size:12px; color:#9BE3A5; }
+  .dia-titulo{ width:100%; box-sizing:border-box; margin:10px 0; padding:10px 12px; font-size:17px; font-weight:700; border-radius:8px; border:1px solid rgba(255,255,255,0.3); background:#0A1B22; color:#F5F5F0; }
+  .dia-texto{ width:100%; box-sizing:border-box; min-height:calc(100vh - 380px); padding:12px; font-size:14px; line-height:1.55; border-radius:8px; border:1px solid rgba(255,255,255,0.3); background:#0A1B22; color:#F5F5F0; resize:vertical; font-family:inherit; }
+  .rel-sel{ background:#0A1B22; color:#F5F5F0; border:1px solid rgba(255,255,255,0.3); border-radius:6px; padding:3px; margin-left:4px; }
+  .dia-vazio{ text-align:center; padding:60px 20px; color:#BFD8E2; }
+  .vm-cal{ margin-top:10px; display:inline-flex; align-items:center; gap:6px; background:transparent; color:#F5F5F0; border:1px solid rgba(255,255,255,0.35); border-radius:8px; padding:6px 12px; font-weight:700; font-size:12.5px; cursor:pointer; }
+  .vm-cal svg{ width:13px; height:13px; }
+  .vz-abas{ display:flex; gap:6px; margin:0 0 14px; flex-wrap:wrap; }
+  .vz-abas button{ background:rgba(255,255,255,0.06); color:#DCE8EC; border:1px solid rgba(255,255,255,0.2); border-radius:18px; padding:8px 18px; font-weight:700; font-size:13.5px; cursor:pointer; }
+  .vz-abas button.at{ background:#E7B93C; color:#0A1B22; border-color:#E7B93C; }
+  #vzVen > .vent-card{ width:100%; max-width:none; margin:0; }
+  .cmp-form{ display:grid; gap:10px; margin:12px 0; } .cmp-form label span{ white-space:nowrap; } .cmp-form label{ display:flex; justify-content:space-between; align-items:center; gap:10px; font-size:13px; }
+  .cmp-form input{ width:110px; font-size:20px; font-family:monospace; padding:4px 8px; border-radius:8px; border:2px solid #E7B93C; background:#0A1B22; color:#F5F5F0; }
+  #cmpGas{ font-size:12px; background:#0A1B22; color:#F5F5F0; border:1.5px solid #E7B93C; border-radius:6px; padding:3px; }
+  .cmp-x{ background:transparent; border:1px solid rgba(255,138,117,0.5); color:#FF8A75; border-radius:6px; cursor:pointer; font-size:11px; padding:1px 6px; }
   #cardVazao{ position:relative; }
   .vm-met{ position:absolute; top:-8px; left:50%; transform:translateX(-50%); background:#E7B93C; color:#0A1B22; border-radius:10px; padding:3px 12px; font-size:11.5px; font-weight:800; white-space:nowrap; z-index:5; }
   .vm-sec{ position:absolute; bottom:-14px; left:50%; transform:translateX(-50%); background:rgba(10,27,34,0.92); border:1px solid rgba(255,255,255,0.25); border-radius:12px; padding:4px 14px; font-size:12.5px; color:#DCE8EC; white-space:nowrap; z-index:5; }
@@ -768,8 +808,7 @@
   </div>
   <div class="cal-abas" id="calAbas">
     <button data-vista="painel" class="at">Painel</button>
-    <button data-vista="coleta">Coleta de calibração<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
-    <button data-vista="valvula">Vazão pela válvula<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg></button>
+    <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
 
   <div class="alarm-bar" id="alarmBar" role="alertdialog" aria-live="assertive" aria-labelledby="alarmTitulo">
@@ -845,12 +884,13 @@
       <div class="vm-ops">
         <div class="vm-op" id="vmOpVal"><div class="vm-cab"><b>Válvula (estimada)</b><span class="vm-tag">NO MANÔMETRO</span><span class="vm-usar">usar no manômetro</span></div>
           <div class="vm-n"><span id="vmValQ">--</span> <small>L/min</small></div>
-          <div class="vm-txt">Método do comercial: curva vazão × corrente da proporcional, com a pressão regulada assumida. <span id="vmValTxt"></span></div></div>
+          <div class="vm-txt">Método do comercial: curva vazão × corrente da proporcional, com a pressão regulada assumida. <span id="vmValTxt"></span></div><button class="vm-cal" id="vmCalVal"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg>Calibrar este método</button></div>
         <div class="vm-op" id="vmOpVen"><div class="vm-cab"><b>Venturi</b><span class="vm-tag">NO MANÔMETRO</span><span class="vm-usar">usar no manômetro</span></div>
           <div class="vm-n"><span id="vmVenQ">--</span> <small>L/min</small></div>
-          <div class="vm-txt">Medida direta pela diferença P1 − P2 no Venturi (calibração do cartão abaixo).</div></div>
+          <div class="vm-txt">Medida direta pela diferença P1 − P2 no Venturi. <span id="vmVenTxt"></span></div><button class="vm-cal" id="vmCalVen"><svg viewBox="0 0 20 20" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg>Calibrar este método</button></div>
       </div>
       <div class="vm-dif" id="vmDif"></div>
+      <div class="cal-acoes"><button class="cal-btn sec" id="vmCmp"><svg viewBox="0 0 20 20" width="13" height="13" style="vertical-align:-2px;margin-right:6px" aria-hidden="true"><rect x="4" y="9" width="12" height="9" rx="2" fill="currentColor"/><path d="M6.5 9 V6.5 a3.5 3.5 0 0 1 7 0 V9" stroke="currentColor" stroke-width="2" fill="none"/></svg>Comparação com o comercial (rotâmetro como referência)</button></div>
     </details>
   </div>
   <div class="cal-card" id="calCard">
@@ -1075,13 +1115,33 @@
     <div id="calAgora"></div>
     <div id="calCorpo"></div>
   </div>
-  <div class="cal-vista" id="vistaValvula" hidden></div>
+  <div class="cal-vista" id="vistaVazao" hidden>
+    <div class="vz-abas" id="vzAbas">
+      <button data-sub="venturi">Venturi</button>
+      <button data-sub="valvula">Válvula (estimada)</button>
+      <button data-sub="comparacao">Comparação com o comercial</button>
+    </div>
+    <div id="vzVen" hidden></div>
+    <div id="vistaValvula" hidden></div>
+    <div id="vzCmp" hidden></div>
+  </div>
   <div class="cal-senha-fundo teo-fundo" id="teoFundo" role="dialog" aria-labelledby="teoTitulo">
     <div class="teo-m">
       <div class="teo-top"><h2 id="teoTitulo">Teoria — vazão pela válvula</h2><button class="teo-x" id="teoX" aria-label="Fechar"><svg width="14" height="14" viewBox="0 0 14 14"><path d="M3 3 L11 11 M11 3 L3 11" stroke="#F5F5F0" stroke-width="2" stroke-linecap="round"/></svg></button></div>
       <div id="teoCorpo"></div>
       <div class="teo-rod"><button class="cal-btn sec" id="teoAnt">Anterior</button><div class="teo-dots" id="teoDots"></div><button class="cal-btn big" id="teoProx">Próximo</button></div>
     </div>
+  </div>
+  <div class="cal-vista" id="vistaDiario" hidden>
+    <div class="cal-cx"><h3 style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">Diário de bordo — anotações dos ensaios
+      <span class="cal-acoes" style="margin:0"><button class="cal-btn big" id="relGerar">Gerar relatório final</button><label style="font-size:12.5px">anotações no relatório <select id="relDia" class="rel-sel"><option value="dia">do dia</option><option value="todas">todas</option><option value="nenhuma">nenhuma</option></select></label><button class="cal-btn sec" id="diaTxt">Exportar texto</button><button class="cal-btn sec" id="diaPdf">Imprimir / PDF</button><button class="cal-btn sec" id="diaBkp">Backup</button><button class="cal-btn sec" id="diaRest">Restaurar backup</button></span></h3>
+      <div class="cal-nota" style="margin-top:0">Fica salvo neste navegador, neste computador. Faça um <b>Backup</b> de vez em quando: limpar os dados do navegador apaga o diário.</div></div>
+    <div class="dia-grid">
+      <div class="cal-cx dia-esq"><button class="cal-btn big" id="diaNova" style="width:100%">Nova anotação</button>
+        <input id="diaBusca" class="dia-busca" placeholder="Buscar nas anotações…"><div id="diaLista"></div></div>
+      <div class="cal-cx" id="diaEditor"></div>
+    </div>
+    <input type="file" id="diaArq" accept=".json,application/json" hidden>
   </div>
   <input type="file" id="calImportar" accept=".json,application/json" hidden>
   <div class="cal-senha-fundo" id="gravFimFundo" role="alertdialog" aria-labelledby="gravFimTitulo">
@@ -3415,15 +3475,18 @@ function calVistaIr(v){
   document.querySelectorAll('#calAbas button').forEach(b => b.classList.toggle('at', b.dataset.vista === v));
   document.getElementById('vistaPainel').hidden = v !== 'painel';
   document.getElementById('vistaColeta').hidden = v !== 'coleta';
-  document.getElementById('vistaValvula').hidden = v !== 'valvula';
-  if(v === 'valvula') vvRender(true);
+  document.getElementById('vistaVazao').hidden = v !== 'vazao';
+  document.getElementById('vistaDiario').hidden = v !== 'diario';
+  if(v === 'diario') diaRender();
+  if(v === 'vazao') vzIr(vz.sub);
   if(v === 'coleta') calColRender(true); else calCardRender();
   window.scrollTo(0, 0);
 }
 document.getElementById('calAbas').addEventListener('click', e=>{
   const b = e.target.closest('button'); if(!b) return;
   if(b.dataset.vista === 'coleta') calComSenha(()=>calVistaIr('coleta'));
-  else if(b.dataset.vista === 'valvula') calComSenha(()=>calVistaIr('valvula'));
+  else if(b.dataset.vista === 'vazao') calComSenha(()=>calVistaIr('vazao'));
+  else if(b.dataset.vista === 'diario') calVistaIr('diario');
   else calVistaIr('painel');
 });
 
@@ -4158,7 +4221,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r51 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r53 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4333,18 +4396,20 @@ function vmRender(){
   document.getElementById('vmResumo').textContent = 'mostrando: ' + est;
   document.getElementById('vmValQ').textContent = vvF(vvValQ);
   document.getElementById('vmVenQ').textContent = vvF(vvVenQ);
-  document.getElementById('vmValTxt').innerHTML = !vv.curva ? 'Sem curva: faça a calibração na aba <b>Vazão pela válvula</b>.' :
+  document.getElementById('vmValTxt').innerHTML = !vv.curva ? 'Sem curva: use o botão <b>Calibrar este método</b>.' :
     !vvTemCorrente() ? 'Sem leitura da corrente da válvula (o firmware ainda não envia).' : !Number.isFinite(v.q) ? 'Corrente ' + vvF(vv.imed) + ' mA: acima do último ponto calibrado.' :
     'Corrente ' + vvF(vv.imed) + ' mA, ' + (v.dir > 0 ? 'subindo' : 'descendo') + (sim ? ' (SIMULADOR)' : '') + '. Curva de ' + new Date(vv.curva.data).toLocaleString('pt-BR') + ', a ' + vvF(vv.curva.pCal, 2) + ' bar.';
   document.getElementById('vmOpVal').classList.toggle('at', vv.metodo === 'valvula');
   document.getElementById('vmOpVen').classList.toggle('at', vv.metodo === 'venturi');
   const dif = vvValQ - vvVenQ;
   document.getElementById('vmDif').innerHTML = Number.isFinite(dif) ? 'Diferença válvula − Venturi: <b>' + (dif >= 0 ? '+' : '') + vvF(dif) + ' L/min' + (vvVenQ > 1 ? ' (' + vvF(dif / vvVenQ * 100, 0) + ' %)' : '') + '</b> · os dois vão para o CSV.' : 'Os dois métodos vão para o CSV quando houver leitura.';
+  vmVenTxt();
   document.getElementById('vmMet').textContent = vv.metodo === 'valvula' ? 'VÁLVULA (ESTIMADA)' : 'VENTURI';
   const outro = vv.metodo === 'valvula' ? ['Venturi', vvVenQ] : ['Válvula', vvValQ];
   document.getElementById('vmSec').innerHTML = outro[0] + ': <b>' + vvF(outro[1]) + '</b> L/min';
 }
 document.getElementById('vmOpVal').onclick = () => { vv.metodo = 'valvula'; vvSalvar(); vmRender(); };
+function vmVenTxt(){ const e = document.getElementById('vmVenTxt'); if(e) e.textContent = typeof ventCalibrado === 'function' && ventCalibrado() ? 'Calibrado.' : 'Ainda não calibrado.'; }
 document.getElementById('vmOpVen').onclick = () => { vv.metodo = 'venturi'; vvSalvar(); vmRender(); };
 setInterval(vmRender, 300);
 
@@ -4538,7 +4603,7 @@ function vvAssinatura(){
 }
 let vvAssAnt = '';
 function vvRender(tudo){
-  const v = document.getElementById('vistaValvula'); if(!v || v.hidden) return;
+  const v = document.getElementById('vistaValvula'); if(!v || v.hidden || document.getElementById('vistaVazao').hidden) return;
   const c = vv.c, ass = vvAssinatura();
   if(!tudo && ass === vvAssAnt){ vvAtualizarSoltos(); return; }
   vvAssAnt = ass;
@@ -4643,7 +4708,7 @@ setInterval(() => {
   if(vv.fonte === 'placa' && t - (vv.tReenvio || 0) > 500){ vv.tReenvio = t; vvEnviar(vv.cmd); }   // reenvia: a placa pode ter reiniciado
 }, 50);
 let vvP1Placa = NaN;
-setInterval(() => { if(calVista === 'valvula') vvRender(false); }, 250);
+setInterval(() => { if(calVista === 'vazao' && vz.sub === 'valvula') vvRender(false); }, 250);
 
 /* ---- Teoria (janela passo a passo) ---- */
 let teoPag = 0;
@@ -4663,6 +4728,352 @@ document.getElementById('teoX').onclick = teoFechar;
 document.getElementById('teoFundo').addEventListener('click', e => { if(e.target.id === 'teoFundo') teoFechar(); });
 document.addEventListener('keydown', e => { if(!document.getElementById('teoFundo').classList.contains('visivel')) return;
   if(e.key === 'Escape') teoFechar(); if(e.key === 'ArrowRight') document.getElementById('teoProx').click(); if(e.key === 'ArrowLeft' && teoPag) document.getElementById('teoAnt').click(); });
+
+
+
+/* ================= r52: Calibração da vazão (aba) + comparação com o comercial =================
+   A aba "Calibração da vazão" reúne os dois métodos (Venturi e Válvula) e a comparação
+   com o insuflador comercial. Referência: o rotâmetro. O cartão do Venturi saiu da tela
+   principal e é movido para cá; a calibração de cada método abre pelo botão "Calibrar"
+   do cartão "Método de medição da vazão". */
+const vz = { sub: vv.metodo === 'valvula' ? 'valvula' : 'venturi' };
+const CMP_CHAVE = 'painel_comparacao_comercial_r52';
+let cmpPontos = [];
+try{ const a = JSON.parse(localStorage.getItem(CMP_CHAVE) || '[]'); if(Array.isArray(a)) cmpPontos = a; }catch(e){}
+function cmpSalvar(){ try{ localStorage.setItem(CMP_CHAVE, JSON.stringify(cmpPontos)); }catch(e){} }
+(function vzMontar(){
+  const vc = document.querySelector('.configs > .vent-card'); if(vc) document.getElementById('vzVen').appendChild(vc);
+  const d = document.getElementById('ventDetails'); if(d) d.open = true;
+})();
+function vzIr(sub){
+  vz.sub = sub;
+  document.querySelectorAll('#vzAbas button').forEach(b => b.classList.toggle('at', b.dataset.sub === sub));
+  document.getElementById('vzVen').hidden = sub !== 'venturi';
+  document.getElementById('vistaValvula').hidden = sub !== 'valvula';
+  document.getElementById('vzCmp').hidden = sub !== 'comparacao';
+  if(sub === 'valvula') vvRender(true);
+  if(sub === 'comparacao') cmpRender(true);
+  if(sub === 'venturi' && typeof ventRenderTudo === 'function') ventRenderTudo();
+}
+document.querySelectorAll('#vzAbas button').forEach(b => b.onclick = () => vzIr(b.dataset.sub));
+function vzAbrir(sub){ calComSenha(() => { calVistaIr('vazao'); vzIr(sub); }); }
+document.getElementById('vmCalVal').onclick = e => { e.stopPropagation(); vzAbrir('valvula'); };
+document.getElementById('vmCalVen').onclick = e => { e.stopPropagation(); vzAbrir('venturi'); };
+document.getElementById('vmCmp').onclick = e => { e.stopPropagation(); vzAbrir('comparacao'); };
+
+/* ---- comparação com o comercial ---- */
+let cmpAss = '';
+const cmpHist = [];
+setInterval(() => { const t = performance.now(); if(Number.isFinite(vvP1Placa) && t - (ultimoQuadroMs || 0) < 500){ cmpHist.push({ t, p: vvP1Placa }); } while(cmpHist.length && t - cmpHist[0].t > 4000) cmpHist.shift(); }, 50);
+function cmpEstavel(){
+  const t = performance.now(), h = cmpHist.filter(e => t - e.t <= 3000);
+  if(h.length < 5) return { ok: false, osc: NaN };
+  const v = h.map(e => e.p), osc = Math.max(...v) - Math.min(...v);
+  return { ok: osc <= 0.3, osc };
+}
+function cmpErro(a, ref){ return Number.isFinite(a) && ref > 0 ? (a - ref) / ref * 100 : NaN; }
+function cmpGrafico(W, H){
+  const ml = 54, mr = 14, mt = 24, mb = 36, P = cmpPontos.filter(p => p.real > 0);
+  const xmax = Math.max(10, ...P.map(p => p.real)) * 1.1, xs = Math.ceil(xmax / 10) * 10;
+  const ys = [...P.map(p => cmpErro(p.visor, p.real)), ...P.map(p => cmpErro(p.venQ, p.real)), ...P.map(p => cmpErro(p.valQ, p.real))].filter(Number.isFinite);
+  let ya = Math.max(10, ...ys.map(Math.abs)) * 1.15; ya = Math.ceil(ya / 5) * 5;
+  const X = q => ml + q / xs * (W - ml - mr), Y = e => mt + (ya - e) / (2 * ya) * (H - mt - mb);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:rgba(0,0,0,0.18);border-radius:10px">`;
+  const py = ya > 40 ? 20 : ya > 20 ? 10 : 5;
+  for(let e = -Math.floor(ya / py) * py; e <= ya; e += py) s += `<line x1="${ml}" x2="${W-mr}" y1="${Y(e)}" y2="${Y(e)}" stroke="rgba(255,255,255,${e === 0 ? 0.4 : 0.1})"/><text x="${ml-6}" y="${Y(e)+4}" fill="#BFD8E2" font-size="11" text-anchor="end">${e > 0 ? '+' : ''}${e} %</text>`;
+  const px = xs > 60 ? 10 : 5;
+  for(let q = 0; q <= xs; q += px) s += `<line y1="${mt}" y2="${H-mb}" x1="${X(q)}" x2="${X(q)}" stroke="rgba(255,255,255,0.08)"/><text x="${X(q)}" y="${H-mb+16}" fill="#BFD8E2" font-size="11" text-anchor="middle">${q}</text>`;
+  s += `<text x="${W/2}" y="${H-4}" fill="#BFD8E2" font-size="11.5" text-anchor="middle">vazão real pelo rotâmetro (L/min)</text><text x="${ml-6}" y="13" fill="#BFD8E2" font-size="11.5" text-anchor="end">erro</text>`;
+  [['visor', '#F4C430', 'visor do comercial'], ['venQ', '#5DA9E9', 'nosso Venturi'], ['valQ', '#e76624', 'nossa válvula']].forEach(([k, cor, nome], j) => {
+    const pts = P.filter(p => Number.isFinite(p[k])).sort((a, b) => a.real - b.real);
+    if(pts.length > 1) s += `<polyline points="${pts.map(p => `${X(p.real)},${Y(cmpErro(p[k], p.real))}`).join(' ')}" fill="none" stroke="${cor}" stroke-width="2"/>`;
+    pts.forEach(p => s += `<circle cx="${X(p.real)}" cy="${Y(cmpErro(p[k], p.real))}" r="4.5" fill="${cor}" stroke="#0A1B22" stroke-width="1.2"/>`);
+    s += `<rect x="${W-mr-170}" y="${mt+6+j*18}" width="14" height="3" fill="${cor}"/><text x="${W-mr-150}" y="${mt+11+j*18}" fill="#DCE8EC" font-size="11.5">${nome}</text>`;
+  });
+  if(!P.length) s += `<text x="${W/2}" y="${H/2}" fill="#BFD8E2" font-size="13" text-anchor="middle">Nenhum ponto registrado ainda</text>`;
+  return s + '</svg>';
+}
+function cmpRender(tudo){
+  const el = document.getElementById('vzCmp'); if(!el || el.hidden) return;
+  const e = cmpEstavel(), temVen = Number.isFinite(vvVenQ), temVal = Number.isFinite(vvValQ);
+  const ass = JSON.stringify([cmpPontos.length, e.ok, temVen, temVal, vv.par.gas]);
+  if(!tudo && ass === cmpAss){
+    const s = document.getElementById('cmpVivo'); if(s) s.innerHTML = cmpVivo(e);
+    return;
+  }
+  cmpAss = ass;
+  const vals = { set: (document.getElementById('cmpSet') || {}).value || '', rot: (document.getElementById('cmpRot') || {}).value || '', vis: (document.getElementById('cmpVis') || {}).value || '' };
+  const linhas = cmpPontos.map((p, k) => `<tr><td>${k+1}</td><td>${Number.isFinite(p.set) ? vvF(p.set) : '--'}</td><td>${vvF(p.lido)}</td><td>${vvF(p.real)}</td><td>${vvF(p.visor)}</td><td style="color:#F4C430">${vvF(cmpErro(p.visor, p.real), 1)} %</td><td>${vvF(p.venQ)}</td><td>${vvF(p.valQ)}</td><td>${vvF(p.p1, 1)}</td><td><button class="cmp-x" data-k="${k}" title="Apagar este ponto">✕</button></td></tr>`).join('');
+  const errs = cmpPontos.map(p => Math.abs(cmpErro(p.visor, p.real))).filter(Number.isFinite);
+  el.innerHTML = `<div class="cal-cx"><h3>Comparação com o insuflador comercial — referência: rotâmetro</h3>
+    <div class="cal-txt">Registra, ponto a ponto, quanto o <b>visor do comercial</b> erra em relação ao <b>rotâmetro</b> (vazão real). Quando o nosso Venturi ou a nossa válvula estiverem medindo, os valores deles entram sozinhos na mesma linha, para comparar lado a lado.</div>
+    <div class="mk-passo"><b>Como fazer:</b><ol><li>Ajuste uma vazão no comercial e espere estabilizar (o indicador abaixo fica verde).</li><li>Leia o rotâmetro na altura dos olhos, na marca do fabricante, e leia o visor do comercial.</li><li>Digite os dois e clique em <b>Registrar ponto</b>. Repita em várias vazões (sugestão: 1, 2, 5, 10, 15, 20, 30, 40 L/min).</li></ol></div></div>
+  <div class="mk-grid"><div class="cal-cx mk-ponto"><h3>Novo ponto</h3>
+      <div id="cmpVivo">${cmpVivo(e)}</div>
+      <div class="cmp-form">
+        <label>Vazão ajustada no comercial (opcional)<span><input id="cmpSet" inputmode="decimal" value="${vals.set}"> L/min</span></label>
+        <label>Rotâmetro (lido)<span><input id="cmpRot" inputmode="decimal" value="${vals.rot}"> L/min</span></label>
+        <label>Visor do comercial<span><input id="cmpVis" inputmode="decimal" value="${vals.vis}"> L/min</span></label>
+      </div>
+      <div class="cal-txt">Gás e escala do rotâmetro: <select id="cmpGas">${Object.entries(VV_GASES).filter(([k]) => k !== 'outro' || vv.par.gas === 'outro').map(([k, o]) => `<option value="${k}" ${k === vv.par.gas ? 'selected' : ''}>${o.nome}</option>`).join('')}</select> → a leitura é multiplicada por <b>${vvF(vvFator(), 2)}</b>.</div>
+      <div class="cal-acoes"><button class="cal-btn big" id="cmpReg">Registrar ponto</button></div>
+      <div class="vent-msg" id="cmpMsg"></div>
+      <div class="cal-nota">O registro não é bloqueado pela estabilidade (a vazão é controlada pelo comercial), mas o ideal é registrar com o indicador verde.</div></div>
+    <div class="cal-cx"><h3>Erro em relação ao rotâmetro</h3>${cmpGrafico(820, 300)}
+      <div class="cal-txt" style="margin-top:8px">${errs.length ? 'Visor do comercial: erro médio <b>' + vvF(errs.reduce((a, b) => a + b, 0) / errs.length, 1) + ' %</b>, máximo <b>' + vvF(Math.max(...errs), 1) + ' %</b> em ' + errs.length + ' pontos.' : 'Sem pontos ainda.'}</div>
+      <table class="mk-tab" style="margin-top:8px"><tr><th>#</th><th>ajustada</th><th>rotâmetro lido</th><th>real</th><th>visor comercial</th><th>erro comercial</th><th>nosso Venturi</th><th>nossa válvula</th><th>P1 (mmHg)</th><th></th></tr>${linhas}</table>
+      <div class="cal-acoes"><button class="cal-btn sec" id="cmpCsv" ${cmpPontos.length ? '' : 'disabled'}>Exportar CSV</button><button class="cal-btn perigo" id="cmpLimpar" ${cmpPontos.length ? '' : 'disabled'}>Apagar todos os pontos</button></div></div></div>`;
+  const on = (id, f) => { const x = document.getElementById(id); if(x) x.onclick = f; };
+  on('cmpReg', cmpRegistrar); on('cmpCsv', cmpExportar);
+  on('cmpLimpar', () => { if(confirm('Apagar todos os ' + cmpPontos.length + ' pontos da comparação? Não dá para desfazer.')){ cmpPontos = []; cmpSalvar(); cmpRender(true); } });
+  document.querySelectorAll('.cmp-x').forEach(b => b.onclick = () => { const k = +b.dataset.k; if(confirm('Apagar o ponto ' + (k+1) + '?')){ cmpPontos.splice(k, 1); cmpSalvar(); cmpRender(true); } });
+  const g = document.getElementById('cmpGas'); if(g) g.onchange = () => { vv.par.gas = g.value; vvSalvar(); cmpRender(true); };
+  ['cmpSet', 'cmpRot', 'cmpVis'].forEach(id => { const x = document.getElementById(id); if(x) x.onkeydown = ev => { if(ev.key === 'Enter') cmpRegistrar(); }; });
+}
+function cmpVivo(e){
+  return `<div class="lin"><span>P1 agora (placa)</span><b>${vvF(performance.now() - (ultimoQuadroMs || 0) < 500 ? vvP1Placa : NaN, 2)} mmHg</b></div>
+    <div class="lin"><span>Estabilidade (P1 nos últimos 3 s)</span><span>${e.ok ? '<b style="color:#9BE3A5">estável</b>' : Number.isFinite(e.osc) ? '<b style="color:#E7B93C">variando ' + vvF(e.osc, 2) + ' mmHg</b>' : '--'}</span></div>
+    <div class="lin"><span>Nosso Venturi agora</span><span>${vvF(vvVenQ)} L/min</span></div>
+    <div class="lin"><span>Nossa válvula agora</span><span>${vvF(vvValQ)} L/min</span></div>`;
+}
+function cmpRegistrar(){
+  const lido = vvNum(document.getElementById('cmpRot').value), vis = vvNum(document.getElementById('cmpVis').value), set = vvNum(document.getElementById('cmpSet').value);
+  const msg = (t, c) => { const m = document.getElementById('cmpMsg'); m.textContent = t; m.className = 'vent-msg ' + (c || ''); };
+  if(!Number.isFinite(lido) || lido < 0){ msg('Digite a leitura do rotâmetro.', 'erro'); return; }
+  if(lido > vv.par.rotMax * 1.05){ msg('Leitura acima do fundo de escala do rotâmetro (' + vv.par.rotMax + ' L/min).', 'erro'); return; }
+  if(!Number.isFinite(vis) || vis < 0){ msg('Digite o valor do visor do comercial.', 'erro'); return; }
+  cmpPontos.push({ t: Date.now(), set, lido, fator: vvFator(), real: lido * vvFator(), visor: vis, venQ: vvVenQ, valQ: vvValQ, p1: performance.now() - (ultimoQuadroMs || 0) < 500 ? vvP1Placa : NaN, sim: vv.fonte === 'sim' && vvTemCorrente() });
+  cmpSalvar(); ['cmpSet', 'cmpRot', 'cmpVis'].forEach(id => document.getElementById(id).value = '');
+  cmpRender(true); msg('Ponto ' + cmpPontos.length + ' registrado.', 'ok');
+}
+function cmpExportar(){
+  const L = ['# Comparação com o insuflador comercial · referência: rotâmetro · ' + new Date().toLocaleString('pt-BR'),
+    'data_hora;vazao_ajustada_Lmin;rotametro_lido_Lmin;fator_gas;vazao_real_Lmin;visor_comercial_Lmin;erro_comercial_pct;nosso_venturi_Lmin;erro_venturi_pct;nossa_valvula_Lmin;erro_valvula_pct;P1_mmHg;valvula_simulador'];
+  cmpPontos.forEach(p => L.push([new Date(p.t).toLocaleString('pt-BR'), vvF(p.set, 2), vvF(p.lido, 2), vvF(p.fator, 3), vvF(p.real, 2), vvF(p.visor, 2), vvF(cmpErro(p.visor, p.real), 2),
+    vvF(p.venQ, 2), vvF(cmpErro(p.venQ, p.real), 2), vvF(p.valQ, 2), vvF(cmpErro(p.valQ, p.real), 2), vvF(p.p1, 2), p.sim ? 'sim' : ''].map(x => x === '--' ? '' : x).join(';')));
+  calBaixar('comparacao_comercial_' + calCarimbo() + '.csv', '﻿' + L.join('\r\n'), 'text/csv;charset=utf-8');
+}
+setInterval(() => { if(calVista === 'vazao' && vz.sub === 'comparacao') cmpRender(false); }, 400);
+
+
+
+/* ================= r53: Diário de bordo =================
+   Anotações livres dos ensaios do dia. Fica salvo neste navegador (localStorage);
+   faça backup (JSON) de vez em quando: limpar os dados do navegador apaga o diário. */
+const DIA_CHAVE = 'painel_diario_de_bordo';
+let diaEntradas = [], diaSel = null, diaBusca = '', diaTimer = null;
+try{ const a = JSON.parse(localStorage.getItem(DIA_CHAVE) || '[]'); if(Array.isArray(a)) diaEntradas = a; }catch(e){}
+function diaGravar(){ try{ localStorage.setItem(DIA_CHAVE, JSON.stringify(diaEntradas)); return true; }catch(e){ return false; } }
+function diaEsc(t){ return String(t == null ? '' : t).replace(/[&<>"]/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;' }[c])); }
+function diaLocalISO(ms){ const d = new Date(ms), z = n => String(n).padStart(2, '0'); return d.getFullYear() + '-' + z(d.getMonth()+1) + '-' + z(d.getDate()) + 'T' + z(d.getHours()) + ':' + z(d.getMinutes()); }
+function diaNova(){
+  const e = { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), quando: Date.now(), titulo: '', texto: '', criado: Date.now(), editado: Date.now() };
+  diaEntradas.push(e); diaSel = e.id; diaGravar(); diaRender(); setTimeout(() => { const t = document.getElementById('diaTitulo'); if(t) t.focus(); }, 30);
+}
+function diaAtual(){ return diaEntradas.find(e => e.id === diaSel) || null; }
+function diaEstado(){
+  const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
+  const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
+  const r = [
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r53]',
+    '- Conexão: ' + document.getElementById('statusText').textContent,
+    '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
+    '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
+    '- Filtros: ' + document.getElementById('filtResumo').textContent,
+    '- Curva da válvula: ' + (vv.curva ? 'salva em ' + new Date(vv.curva.data).toLocaleString('pt-BR') + ' a ' + vvF(vv.curva.pCal, 2) + ' bar' : 'não calibrada') + ' · Venturi: ' + (ventCalibrado() ? 'calibrado' : 'não calibrado'),
+    '- Comparação com o comercial: ' + cmpPontos.length + ' pontos registrados'
+  ];
+  return r.join('\n');
+}
+function diaInserirEstado(){
+  const ta = document.getElementById('diaTexto'), e = diaAtual(); if(!ta || !e) return;
+  const bloco = diaEstado(), ini = ta.selectionStart ?? ta.value.length, antes = ta.value.slice(0, ini), depois = ta.value.slice(ini);
+  const sep = antes && !antes.endsWith('\n') ? '\n\n' : antes ? '\n' : '';
+  ta.value = antes + sep + bloco + '\n' + depois; e.texto = ta.value; e.editado = Date.now(); diaGravar(); diaLista(); diaSalvoMsg();
+}
+function diaSalvoMsg(t){ const m = document.getElementById('diaSalvo'); if(m) m.textContent = t || ('Salvo ' + new Date().toLocaleTimeString('pt-BR')); }
+function diaFiltradas(){
+  const q = diaBusca.trim().toLowerCase();
+  return [...diaEntradas].sort((a, b) => b.quando - a.quando).filter(e => !q || (e.titulo + ' ' + e.texto).toLowerCase().includes(q));
+}
+function diaLista(){
+  const el = document.getElementById('diaLista'); if(!el) return;
+  const lst = diaFiltradas(); let dia = '', h = '';
+  if(!lst.length) h = '<div class="cal-nota">' + (diaEntradas.length ? 'Nada encontrado.' : 'Nenhuma anotação ainda. Clique em <b>Nova anotação</b>.') + '</div>';
+  lst.forEach(e => {
+    const d = new Date(e.quando), rot = d.toLocaleDateString('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', year: 'numeric' });
+    if(rot !== dia){ dia = rot; h += '<div class="dia-dia">' + diaEsc(rot) + '</div>'; }
+    const res = (e.texto || '').replace(/\s+/g, ' ').slice(0, 90);
+    h += `<button class="dia-item ${e.id === diaSel ? 'at' : ''}" data-id="${e.id}"><span class="dia-hora">${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}</span><b>${diaEsc(e.titulo || '(sem título)')}</b><span class="dia-res">${diaEsc(res)}</span></button>`;
+  });
+  el.innerHTML = h;
+  el.querySelectorAll('.dia-item').forEach(b => b.onclick = () => { diaSel = b.dataset.id; diaRender(); });
+}
+function diaEditor(){
+  const el = document.getElementById('diaEditor'), e = diaAtual(); if(!el) return;
+  if(!e){ el.innerHTML = '<div class="dia-vazio"><svg viewBox="0 0 48 48" width="56" height="56"><rect x="10" y="6" width="28" height="36" rx="3" fill="none" stroke="#BFD8E2" stroke-width="2.4"/><path d="M16 16 h16 M16 23 h16 M16 30 h10" stroke="#BFD8E2" stroke-width="2.4" stroke-linecap="round"/></svg><p>Escolha uma anotação à esquerda ou crie uma nova.</p><button class="cal-btn big" id="diaNova2">Nova anotação</button></div>';
+    document.getElementById('diaNova2').onclick = diaNova; return; }
+  el.innerHTML = `<div class="dia-cab"><label>Data e hora <input type="datetime-local" id="diaQuando" value="${diaLocalISO(e.quando)}"></label><span class="dia-salvo" id="diaSalvo">Salvo</span></div>
+    <input id="diaTitulo" class="dia-titulo" placeholder="Título (ex.: Giga com o comercial — rotâmetro 0–50)" value="${diaEsc(e.titulo)}">
+    <textarea id="diaTexto" class="dia-texto" placeholder="O que foi feito, montagem, resultados, problemas, próximos passos…">${diaEsc(e.texto)}</textarea>
+    <div class="cal-acoes"><button class="cal-btn sec" id="diaEstado">Inserir estado atual do painel</button><button class="cal-btn sec" id="diaModelo">Inserir roteiro de ensaio</button><span style="flex:1"></span><button class="cal-btn perigo" id="diaExcluir">Excluir anotação</button></div>
+    <div class="cal-nota">Salva sozinho enquanto você escreve. "Inserir estado atual do painel" cola no ponto do cursor as leituras, filtros e calibrações de agora.</div>`;
+  const salvar = () => { e.titulo = document.getElementById('diaTitulo').value; e.texto = document.getElementById('diaTexto').value; e.editado = Date.now();
+    clearTimeout(diaTimer); diaSalvoMsg('Salvando…'); diaTimer = setTimeout(() => { diaSalvoMsg(diaGravar() ? null : 'ERRO ao salvar (armazenamento cheio?)'); diaLista(); }, 400); };
+  document.getElementById('diaTitulo').oninput = salvar; document.getElementById('diaTexto').oninput = salvar;
+  document.getElementById('diaQuando').onchange = ev => { const t = new Date(ev.target.value).getTime(); if(Number.isFinite(t)){ e.quando = t; diaGravar(); diaLista(); diaSalvoMsg(); } };
+  document.getElementById('diaEstado').onclick = diaInserirEstado;
+  document.getElementById('diaModelo').onclick = () => { const ta = document.getElementById('diaTexto');
+    ta.value += (ta.value && !ta.value.endsWith('\n') ? '\n\n' : '') + 'Objetivo:\n\nMontagem (o que estava ligado onde):\n\nCondições (pressão regulada, gás, rotâmetro, temperatura):\n\nO que foi feito:\n\nResultados (arquivos CSV/PNG gerados):\n\nProblemas e observações:\n\nPróximos passos:\n';
+    salvar(); };
+  document.getElementById('diaExcluir').onclick = () => { if(!confirm('Excluir a anotação "' + (e.titulo || 'sem título') + '"? Não dá para desfazer.')) return;
+    diaEntradas = diaEntradas.filter(x => x.id !== e.id); diaSel = null; diaGravar(); diaRender(); };
+}
+function diaRender(){ diaLista(); diaEditor(); }
+function diaBaixarTxt(){
+  const L = ['DIÁRIO DE BORDO — insuflador · exportado em ' + new Date().toLocaleString('pt-BR'), ''];
+  [...diaEntradas].sort((a, b) => a.quando - b.quando).forEach(e => { L.push('='.repeat(70), new Date(e.quando).toLocaleString('pt-BR') + ' — ' + (e.titulo || '(sem título)'), '='.repeat(70), e.texto || '', ''); });
+  calBaixar('diario_de_bordo_' + calCarimbo() + '.txt', '﻿' + L.join('\r\n'), 'text/plain;charset=utf-8');
+}
+function diaImprimir(){
+  const lst = [...diaEntradas].sort((a, b) => a.quando - b.quando);
+  const w = window.open('', '_blank'); if(!w){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para esta página.'); return; }
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Diário de bordo</title><style>
+    body{ font-family:"Segoe UI", Arial, sans-serif; color:#111; margin:18mm; font-size:11pt; } h1{ font-size:18pt; margin:0 0 4pt; } .sub{ color:#555; margin-bottom:14pt; }
+    .e{ border-top:1.5pt solid #0E6A8A; padding-top:8pt; margin-top:14pt; page-break-inside:avoid; } .q{ color:#0E6A8A; font-weight:700; font-size:10pt; } h2{ font-size:13pt; margin:2pt 0 6pt; }
+    pre{ white-space:pre-wrap; font-family:inherit; margin:0; line-height:1.45; } @page{ size:A4; }</style></head><body>
+    <h1>Diário de bordo — insuflador</h1><div class="sub">${lst.length} anotações · impresso em ${new Date().toLocaleString('pt-BR')}</div>
+    ${lst.map(e => `<div class="e"><div class="q">${diaEsc(new Date(e.quando).toLocaleString('pt-BR'))}</div><h2>${diaEsc(e.titulo || '(sem título)')}</h2><pre>${diaEsc(e.texto)}</pre></div>`).join('')}
+    <script>window.onload = () => { window.print(); };<\/script></body></html>`);
+  w.document.close();
+}
+function diaBackup(){ calBaixar('diario_de_bordo_backup_' + calCarimbo() + '.json', JSON.stringify({ tipo: 'diario_de_bordo', versao: 1, entradas: diaEntradas }, null, 1), 'application/json'); }
+function diaRestaurar(arq){
+  const fr = new FileReader();
+  fr.onload = () => { try{
+    const o = JSON.parse(fr.result), arr = Array.isArray(o) ? o : o.entradas;
+    if(!Array.isArray(arr)) throw new Error('formato');
+    const ok = arr.filter(e => e && typeof e.id === 'string' && Number.isFinite(e.quando));
+    const ids = new Set(diaEntradas.map(e => e.id)); let novas = 0;
+    ok.forEach(e => { if(!ids.has(e.id)){ diaEntradas.push({ id: e.id, quando: e.quando, titulo: String(e.titulo || ''), texto: String(e.texto || ''), criado: e.criado || e.quando, editado: e.editado || e.quando }); novas++; } });
+    diaGravar(); diaRender(); alert(novas + ' anotações restauradas (' + (ok.length - novas) + ' já existiam e foram mantidas como estão).');
+  }catch(e){ alert('Arquivo não reconhecido como backup do diário.'); } };
+  fr.readAsText(arq);
+}
+document.getElementById('diaNova').onclick = diaNova;
+document.getElementById('diaBusca').oninput = e => { diaBusca = e.target.value; diaLista(); };
+document.getElementById('diaTxt').onclick = diaBaixarTxt;
+document.getElementById('diaPdf').onclick = diaImprimir;
+document.getElementById('diaBkp').onclick = diaBackup;
+document.getElementById('diaRest').onclick = () => document.getElementById('diaArq').click();
+document.getElementById('diaArq').onchange = e => { const f = e.target.files[0]; if(f) diaRestaurar(f); e.target.value = ''; };
+
+
+
+/* ================= r53: Relatório final (só dados, sem explicações) ================= */
+function relGerar(){
+  const E = diaEsc, F = (v, c = 2) => vvF(v, c), ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000;
+  const linha = (k, v) => `<tr><th>${E(k)}</th><td>${v}</td></tr>`;
+  const tab = (cab, linhas) => `<table class="t"><thead><tr>${cab.map(c => `<th>${E(c)}</th>`).join('')}</tr></thead><tbody>${linhas.map(l => `<tr>${l.map(c => `<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  const Pc = (v) => Number.isFinite(v) ? F(v, 1) + ' %' : '--';
+  const dt = s => s ? new Date(s).toLocaleString('pt-BR') : '--';
+  const sec = [];
+  // 1. identificação
+  sec.push(`<h2>Identificação</h2><table class="kv">${[
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r53'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
+  ].map(([k, v]) => linha(k, v)).join('')}</table>`);
+  // 2. leituras
+  sec.push(`<h2>Leituras no momento do relatório</h2><table class="kv">${[
+    ['P1', (vivo ? F(gaugeP1.target, 1) : '--') + ' mmHg'], ['P2', (vivo ? F(gaugeP2.target, 1) : '--') + ' mmHg'],
+    ['Temperatura SP160 P1 / P2', ag - tempSens.t < 5000 ? F(tempSens.t1) + ' / ' + F(tempSens.t2) + ' °C' : '--'],
+    ['Vazão no manômetro', F(gaugeVazao.target, 1) + ' L/min (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + ')'],
+    ['Vazão Venturi / válvula', F(vvVenQ, 1) + ' / ' + F(vvValQ, 1) + ' L/min' + (vv.fonte === 'sim' && vvTemCorrente() ? ' (válvula: simulador)' : '')]
+  ].map(([k, v]) => linha(k, v)).join('')}</table>`);
+  // 3. filtros
+  sec.push(`<h2>Filtros das pressões (exibição)</h2>` + tab(['Sinal', 'Filtro', 'Parâmetros', 'Atraso (ms)'], ['p1', 'p2', 'dp'].map(s => { const c = filtros[s].cfg;
+    return [FILT_SINAIS[s], E(FILT_TIPOS[c.tipo].nome), c.tipo === 'nenhum' ? '--' : FILT_TIPOS[c.tipo].params.map(p => E(p.rot) + ' = ' + E(fmtPar(c[p.k]))).join(' · '), c.tipo === 'nenhum' ? '0' : String(Math.round(filtros[s].atrasoMs(filtPeriodo)))]; })));
+  // 4. calibração das pressões
+  const pe = calProximaEtapa();
+  sec.push(`<h2>Calibração das pressões</h2><table class="kv">${[
+    ['Etapas concluídas', CAL_ETAPAS.map((n, i) => (calEtapaFeita(i+1) ? '✔ ' : '— ') + E(n)).join(' · ')], ['Próxima etapa', pe ? pe + '. ' + E(CAL_ETAPAS[pe-1]) : 'nenhuma (completa)'],
+    ['Zero da sessão (z1 / z2)', calSessao.zero ? F(calSessao.zero.z1, 3) + ' / ' + F(calSessao.zero.z2, 3) + ' mmHg · ' + dt(Date.now() - (ag - calSessao.zero.t)) : '--'],
+    ['G1', F(cal.g1, 5) + (cal.g1Info ? ' · ' + dt(cal.g1Info.data) : '')],
+    ['G2', F(cal.g2, 5) + (cal.g2Info ? ' · ' + dt(cal.g2Info.data) + ' · resíduo máx ' + F(cal.g2Info.resMax, 3) + ' mmHg · histerese ' + F(cal.g2Info.hist, 3) + ' mmHg' : '')],
+    ['Verificação final', cal.verifInfo ? dt(cal.verifInfo.data) : '--']
+  ].map(([k, v]) => linha(k, v)).join('')}</table>`);
+  // 5. vazão
+  const vp = ventPontosAtivos();
+  sec.push(`<h2>Vazão — método no manômetro: ${vv.metodo === 'valvula' ? 'Válvula (estimada)' : 'Venturi'}</h2>`);
+  sec.push(`<h3>Venturi</h3><table class="kv">${[
+    ['Fonte', venturi.fonte === 'venturi' ? 'Venturi (P1 − P2)' : 'firmware'], ['Método', venturi.metodo === 'ipp3' ? 'IPP3 · ' + venturi.ipp3.pontos.join(', ') + ' L/min · erro máx ' + F(venturi.ipp3.erroMax, 1) + ' % · ' + (venturi.ipp3.validado ? 'validado' : 'não validado') : 'completo (6 pontos)'],
+    ['D1 / D2', F(venturi.d1, 2) + ' / ' + F(venturi.d2, 2) + ' mm'], ['Calibrado', ventCalibrado() ? 'sim' : 'não']
+  ].map(([k, v]) => linha(k, v)).join('')}</table>` + (vp.length ? tab(['Vazão real (L/min)', 'ΔP médio (mmHg)', 'K', 'Cd', 'G2 na coleta'], vp.map(p => [F(p.real), F(p.dp, 3), F(p.k, 4), F(ventCd(p), 3), F(p.g2, 5)])) : ''));
+  const p = vv.par, cv = vv.curva;
+  sec.push(`<h3>Válvula (estimada)</h3><table class="kv">${[
+    ['Pressão regulada (assumida)', F(p.preg) + ' bar'], ['Pressão atmosférica', F(p.patm, 3) + ' bar'], ['Gás / escala do rotâmetro', E(VV_GASES[p.gas] ? VV_GASES[p.gas].nome : p.gas) + ' · fator ' + F(vvFator(), 3)],
+    ['Rotâmetro (fundo de escala)', F(p.rotMax, 0) + ' L/min'], ['Comando da válvula', vv.fonte === 'sim' ? 'SIMULADOR' : 'placa'],
+    ['Curva salva', cv ? dt(cv.data) + ' · a ' + F(cv.pCal) + ' bar / ' + F(cv.patmCal, 3) + ' bar · fator ' + F(cv.fator, 3) : 'não'],
+    ...(cv ? [['Abertura subida / descida', F(cv.abSub, 1) + ' / ' + F(cv.abDes, 1) + ' mA'], ['Histerese máxima', F(cv.histMax) + ' L/min'],
+      ['Verificação (bloqueio)', cv.verif ? F(cv.verif.q1) + ' L/min a ' + F(cv.verif.p1a, 1) + ' mmHg → ' + F(cv.verif.q2) + ' L/min a ' + F(cv.verif.p1b, 1) + ' mmHg · ' + F(cv.verif.dif, 1) + ' % · ' + (cv.verif.ok ? 'confirmado' : 'NÃO confirmado') : '--']] : [])
+  ].map(([k, v]) => linha(k, v)).join('')}</table>` + (cv ? relCurvaSvg(cv) + tab(['Corrente (mA)', 'Subida (L/min)', 'Descida (L/min)'],
+      [...new Set([...cv.sub.map(q => q[0]), ...cv.des.map(q => q[0])])].sort((a, b) => a - b).map(I => { const s = cv.sub.find(q => q[0] === I), d = cv.des.find(q => q[0] === I); return [F(I, 1), s ? F(s[1]) : '--', d ? F(d[1]) : '--']; })) : ''));
+  // 6. comparação
+  if(cmpPontos.length){
+    const er = cmpPontos.map(q => Math.abs(cmpErro(q.visor, q.real))).filter(Number.isFinite);
+    sec.push(`<h2>Comparação com o comercial (referência: rotâmetro)</h2><table class="kv">${linha('Pontos', cmpPontos.length) + linha('Erro do visor do comercial: médio / máximo', F(er.reduce((a, b) => a + b, 0) / er.length, 1) + ' / ' + F(Math.max(...er), 1) + ' %')}</table>` +
+      `<div class="graf">${relClaro(cmpGrafico(820, 300))}</div>` +
+      tab(['#', 'Data/hora', 'Ajustada', 'Rotâmetro lido', 'Real', 'Visor comercial', 'Erro comercial', 'Venturi', 'Erro Venturi', 'Válvula', 'Erro válvula', 'P1'],
+        cmpPontos.map((q, k) => [k+1, dt(q.t), F(q.set, 1), F(q.lido, 1), F(q.real, 1), F(q.visor, 1), Pc(cmpErro(q.visor, q.real)), F(q.venQ, 1), Pc(cmpErro(q.venQ, q.real)), F(q.valQ, 1), Pc(cmpErro(q.valQ, q.real)) + (q.sim ? ' (sim)' : ''), F(q.p1, 1)])));
+  }
+  // 7. analisador
+  const capt = [];
+  ['p1', 'p2', 'dp'].forEach(s => { [['ruido', 'ruído'], ['operacao', 'operação']].forEach(([k, n]) => { const c = fftCap[s][k]; if(!c) return;
+    capt.push([FILT_SINAIS[s], n, c.t.toLocaleTimeString('pt-BR'), F(c.x.length / c.fs, 0) + ' s', F(fftRms(c.an.sp, null, 0.02), 4), c.an.picos.slice(0, 3).map(q => F(q.f, 2) + ' Hz (' + F(q.amp, 3) + ')').join(', ') || '--',
+      k === 'operacao' ? fftIndicios(c.an).map(i => E(i[0])).join(' · ') : '--']); }); });
+  if(capt.length){
+    const sug = ['p1', 'p2', 'dp'].map(s => { const q = fftProposta(s); return q ? [FILT_SINAIS[s], E(FILT_TIPOS[q.cfg.tipo].nome), Object.entries(q.cfg).filter(([k]) => k !== 'tipo').map(([k, v]) => E(k) + ' = ' + E(fmtPar(v))).join(' · '), F(q.prev.ruidoDepois, 4) + ' mmHg rms', Math.round(q.prev.atrasoParado) + ' ms'] : null; }).filter(Boolean);
+    sec.push(`<h2>Analisador de espectro</h2>` + tab(['Sinal', 'Captura', 'Hora', 'Janela', 'RMS (mmHg)', 'Picos', 'Indícios'], capt) + (sug.length ? '<h3>Filtro sugerido</h3>' + tab(['Sinal', 'Filtro', 'Parâmetros', 'Ruído previsto', 'Atraso parado'], sug) : ''));
+  }
+  // 8. diário
+  const modo = document.getElementById('relDia').value, hoje = new Date().toDateString();
+  const ents = [...diaEntradas].sort((a, b) => a.quando - b.quando).filter(e => modo === 'todas' || (modo === 'dia' && new Date(e.quando).toDateString() === hoje));
+  if(modo !== 'nenhuma' && ents.length) sec.push(`<h2>Diário de bordo${modo === 'dia' ? ' — ' + new Date().toLocaleDateString('pt-BR') : ''}</h2>` + ents.map(e => `<div class="e"><div class="q">${E(dt(e.quando))}</div><h3>${E(e.titulo || '(sem título)')}</h3><pre>${E(e.texto)}</pre></div>`).join(''));
+  const w = window.open('', '_blank'); if(!w){ alert('O navegador bloqueou a janela do relatório. Permita pop-ups para esta página.'); return; }
+  w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Relatório de ensaios — ${E(new Date().toLocaleDateString('pt-BR'))}</title><style>
+    body{ font-family:"Segoe UI", Arial, sans-serif; color:#111; margin:14mm; font-size:10pt; } h1{ font-size:17pt; margin:0 0 2pt; color:#0E6A8A; } .sub{ color:#555; margin-bottom:10pt; }
+    h2{ font-size:12.5pt; margin:16pt 0 6pt; padding-bottom:3pt; border-bottom:1.5pt solid #0E6A8A; page-break-after:avoid; } h3{ font-size:11pt; margin:10pt 0 4pt; page-break-after:avoid; }
+    table{ border-collapse:collapse; width:100%; margin:4pt 0; page-break-inside:auto; } tr{ page-break-inside:avoid; } thead{ display:table-header-group; }
+    .kv th{ text-align:left; width:34%; font-weight:600; color:#333; background:#F2F6F8; } .kv th, .kv td, .t th, .t td{ border:0.6pt solid #C9D3D8; padding:3pt 6pt; vertical-align:top; }
+    .t th{ background:#E3EDF1; font-weight:600; text-align:center; } .t td{ text-align:right; } .t td:first-child{ text-align:left; }
+    .graf, .graf svg{ max-width:170mm; -webkit-print-color-adjust:exact; print-color-adjust:exact; } .graf{ margin:6pt 0; page-break-inside:avoid; }
+    .e{ border-top:0.8pt solid #C9D3D8; padding-top:5pt; margin-top:8pt; page-break-inside:avoid; } .q{ color:#0E6A8A; font-weight:700; font-size:9pt; } pre{ white-space:pre-wrap; font-family:inherit; margin:0; line-height:1.4; }
+    @page{ size:A4; margin:12mm; } @media print{ body{ margin:0; } .noprint{ display:none; } }
+    .noprint{ position:fixed; top:8px; right:8px; } .noprint button{ font-size:12pt; padding:6px 14px; }</style></head><body>
+    <div class="noprint"><button onclick="window.print()">Imprimir / salvar PDF</button></div>
+    <h1>Relatório de ensaios — insuflador de CO₂</h1><div class="sub">${E(new Date().toLocaleString('pt-BR'))}</div>
+    ${sec.join('\n')}</body></html>`);
+  w.document.close();
+}
+function relCurvaSvg(cv){
+  const W = 820, H = 280, ml = 50, mr = 14, mt = 20, mb = 36, all = [...cv.sub, ...cv.des];
+  const i0 = Math.floor(Math.min(...all.map(q => q[0])) / 10) * 10, i1 = Math.ceil(Math.max(...all.map(q => q[0])) / 10) * 10, qT = Math.ceil(Math.max(5, ...all.map(q => q[1])) * 1.1 / 10) * 10;
+  const X = I => ml + (I - i0) / Math.max(1, i1 - i0) * (W - ml - mr), Y = q => mt + (1 - q / qT) * (H - mt - mb);
+  let s = `<svg viewBox="0 0 ${W} ${H}" width="100%" style="display:block;background:#FFFFFF;border:0.6pt solid #C9D3D8">`;
+  for(let q = 0; q <= qT; q += 10) s += `<line x1="${ml}" x2="${W-mr}" y1="${Y(q)}" y2="${Y(q)}" stroke="#E3E8EB"/><text x="${ml-6}" y="${Y(q)+4}" font-size="11" text-anchor="end" fill="#333">${q}</text>`;
+  for(let I = i0; I <= i1; I += 10) s += `<line y1="${mt}" y2="${H-mb}" x1="${X(I)}" x2="${X(I)}" stroke="#E3E8EB"/><text x="${X(I)}" y="${H-mb+15}" font-size="11" text-anchor="middle" fill="#333">${I}</text>`;
+  s += `<text x="${W/2}" y="${H-4}" font-size="11.5" text-anchor="middle" fill="#333">corrente na válvula (mA)</text><text x="${ml-6}" y="12" font-size="11.5" text-anchor="end" fill="#333">L/min</text>`;
+  [[cv.des, '#2F7FC1', 'descida'], [cv.sub, '#D9531E', 'subida']].forEach(([a, cor, n], j) => { const p = [...a].sort((x, y) => x[0] - y[0]);
+    s += `<polyline points="${p.map(q => `${X(q[0])},${Y(q[1])}`).join(' ')}" fill="none" stroke="${cor}" stroke-width="2"/>` + p.map(q => `<circle cx="${X(q[0])}" cy="${Y(q[1])}" r="3.5" fill="${cor}"/>`).join('') +
+      `<rect x="${ml+12}" y="${mt+6+j*16}" width="14" height="3" fill="${cor}"/><text x="${ml+32}" y="${mt+11+j*16}" font-size="11" fill="#333">${n}</text>`; });
+  return `<div class="graf">${s}</svg></div>`;
+}
+document.getElementById('relGerar').onclick = relGerar;
+
+function relClaro(svg){   // gráfico da tela (escuro) adaptado para papel branco
+  return svg.replace('background:rgba(0,0,0,0.18);border-radius:10px', 'background:#FFFFFF;border:0.6pt solid #C9D3D8')
+    .replace(/#BFD8E2|#DCE8EC/g, '#333').replace(/rgba\(255,255,255,/g, 'rgba(0,0,0,').replace(/#F4C430/g, '#C38A00').replace(/stroke="#0A1B22"/g, 'stroke="#FFFFFF"');
+}
 
 </script>
 </body>
