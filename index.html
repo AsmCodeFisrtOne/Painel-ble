@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r53
+  Rev: r56
   Changelog:
+    r56 - Visor dos manômetros mostra "--.-" em toda situação sem dados frescos,
+          inclusive antes da primeira conexão (antes mostrava 0.0 em AGUARDANDO).
+    r55 - Selos de temperatura sempre visíveis: mostram "-- °C" enquanto não
+          chegam dados (ou se pararem por mais de 5 s), igual aos manômetros.
+    r54 - Tirado o selo de baixo do manômetro de vazão (mostrava o outro método e
+          confundia). O método no ponteiro continua no selo de cima.
     r53 - Barra de abas só com "Painel" e "Diário de bordo". As calibrações abrem
           pelos cartões (Calibração das pressões; Método de medição da vazão →
           Calibrar / Comparação), sempre com senha. Diário de bordo: anotações
@@ -26,7 +32,7 @@
           0,93 bar, fundo do rotâmetro, gás/escala com fator 0,81 para CO₂ em
           rotâmetro de ar), botão Teoria (6 telas com desenhos), exportar CSV.
           Cartão "Método de medição da vazão" no painel: escolhe Venturi ou
-          Válvula (estimada) para o manômetro; o outro aparece abaixo dele.
+          Válvula (estimada) para o manômetro.
           CSV ganha vazão pelos dois métodos, corrente da válvula e método.
           Comando da válvula: Placa (quadros 0xB1/0xAB, ainda sem firmware)
           ou Simulador (válvula imaginária para treinar).
@@ -865,10 +871,10 @@
 
   <div class="layout" id="vistaPainel">
   <div class="gauges">
-    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens" id="tempP1" hidden title="Temperatura do sensor P1 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
-    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens" id="tempP2" hidden title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens velho" id="tempP1" title="Temperatura do sensor P1 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens velho" id="tempP2" title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
     <button class="tela-cheia-sair" id="telaCheiaSair" title="Voltar (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2 V6 H2 M10 2 V6 H14 M6 14 V10 H2 M10 14 V10 H14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Voltar</button>
-    <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas><div class="vm-met" id="vmMet">VENTURI</div><div class="vm-sec" id="vmSec">--</div></div>
+    <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas><div class="vm-met" id="vmMet">VENTURI</div></div>
   </div>
 
   <div class="configs">
@@ -1379,7 +1385,7 @@ function frame(ts){
       // sem conexão ou sem dados: ponteiro volta a zero e o visor mostra "--.-"
       g.display += (g.cfg.min - g.display) * 0.15;
       if(Math.abs(g.display - g.cfg.min) < 0.05) g.display = g.cfg.min;
-      g.draw(g.display, !conectado ? (anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO') : 'SEM DADOS', anyDataReceived);
+      g.draw(g.display, !conectado ? (anyDataReceived ? 'DESCONECTADO' : 'AGUARDANDO') : 'SEM DADOS', true);   // r56: sem dados frescos o visor sempre mostra --.-
     }
   });
   requestAnimationFrame(frame);
@@ -1935,7 +1941,7 @@ function tempMostrar(){
   [['tempP1', tempSens.t1], ['tempP2', tempSens.t2]].forEach(([id, v]) => {
     const el = document.getElementById(id); if(!el) return;
     const ok = !velho && Number.isFinite(v);
-    el.hidden = !tempSens.t;
+    el.hidden = false;   // r55: sempre visível; sem dados mostra "--", como os manômetros
     el.querySelector('b').textContent = ok ? v.toFixed(1).replace('.', ',') : '--';
     el.classList.toggle('velho', !ok);
   });
@@ -4221,7 +4227,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r53 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r56 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4405,8 +4411,6 @@ function vmRender(){
   document.getElementById('vmDif').innerHTML = Number.isFinite(dif) ? 'Diferença válvula − Venturi: <b>' + (dif >= 0 ? '+' : '') + vvF(dif) + ' L/min' + (vvVenQ > 1 ? ' (' + vvF(dif / vvVenQ * 100, 0) + ' %)' : '') + '</b> · os dois vão para o CSV.' : 'Os dois métodos vão para o CSV quando houver leitura.';
   vmVenTxt();
   document.getElementById('vmMet').textContent = vv.metodo === 'valvula' ? 'VÁLVULA (ESTIMADA)' : 'VENTURI';
-  const outro = vv.metodo === 'valvula' ? ['Venturi', vvVenQ] : ['Válvula', vvValQ];
-  document.getElementById('vmSec').innerHTML = outro[0] + ': <b>' + vvF(outro[1]) + '</b> L/min';
 }
 document.getElementById('vmOpVal').onclick = () => { vv.metodo = 'valvula'; vvSalvar(); vmRender(); };
 function vmVenTxt(){ const e = document.getElementById('vmVenTxt'); if(e) e.textContent = typeof ventCalibrado === 'function' && ventCalibrado() ? 'Calibrado.' : 'Ainda não calibrado.'; }
@@ -4595,7 +4599,7 @@ function vvPainelEtapa(){
     <div class="mk-passo"><b>Como ler:</b> a faixa amarela no gráfico é a histerese, o quanto a mesma corrente dá de vazão diferente abrindo e fechando. Ela costuma ser maior perto da abertura, onde a vazão é baixa: é ali que o método do comercial erra mais.${r.verifOk ? '' : ' <b style="color:#FF8A75">A verificação não passou: a curva só vale com a pressão do paciente baixa. Confira a pressão regulada.</b>'}</div>
     <div class="vent-msg" id="vvMsg"></div>
     <div class="cal-acoes"><button class="cal-btn big" id="vvSalvarCurva">Salvar curva e usar</button><button class="cal-btn sec" id="vvCsv">Exportar CSV</button><button class="cal-btn sec" id="vvRefazSub">Refazer subida</button><button class="cal-btn sec" id="vvVoltar">Voltar à etapa anterior</button></div>
-    <div class="cal-nota">Depois de salvar, escolha o método no cartão <b>Método de medição da vazão</b> do painel. O outro método aparece pequeno abaixo do manômetro, para comparação.</div></div>`;
+    <div class="cal-nota">Depois de salvar, escolha o método no cartão <b>Método de medição da vazão</b> do painel. Os dois métodos aparecem lado a lado no cartão.</div></div>`;
 }
 function vvAssinatura(){
   const c = vv.c, e = vvEstavel(), v = c.verif;
@@ -4875,7 +4879,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r53]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r56]',
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
     '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
@@ -4980,7 +4984,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r53'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r56'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
