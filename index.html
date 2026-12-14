@@ -1,8 +1,11 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r58
+  Rev: r59
   Changelog:
+    r59 - Filtros: novo "Passa-baixa Butterworth 2ª ordem" com frequência de
+          corte ajustável (0,1–20 Hz, padrão 2 Hz). Atraso fixo ≈ 225/fc ms,
+          atenuação de 40 dB por década; resposta |H(f)| no analisador.
     r58 - Taxa de amostragem: depois de uma pausa (conexão, F5, zero, tela
           travada) os quadros represados chegam juntos e a estimativa ia para
           ~1 ms (eixo da FFT em kHz e filtros com dt errado por 1–2 s). Agora a
@@ -830,7 +833,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada.">Painel Serial r58 · firmware: G491 r31 · G431 r30 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada.">Painel Serial r59 · firmware: G491 r31 · G431 r30 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -952,6 +955,7 @@
             <option value="media">Média móvel</option>
             <option value="ema">Exponencial (EMA)</option>
             <option value="mediana_ema">Mediana + exponencial</option>
+            <option value="butter2">Passa-baixa Butterworth 2ª ordem</option>
             <option value="umeuro">1€ (one euro)</option>
             <option value="kalman">Kalman</option>
           </select>
@@ -1469,6 +1473,13 @@ const FILT_TIPOS = {
         ajuda:'Filtro da velocidade usada para decidir o corte. Normalmente fica em 1 Hz; só mexa se o filtro "piscar" entre liso e rápido.' } ],
     desc: 'Filtro adaptativo: alisa forte com a pressão parada e abre o corte quando ela muda de verdade, para não atrasar. Muito usado em mostradores e telas.'
   },
+  butter2: {
+    nome: 'Passa-baixa Butterworth 2ª ordem',
+    params: [
+      { k:'fc', rot:'Frequência de corte (Hz)', min:0.1, max:20, passo:0.1, pad:2,
+        ajuda:'Acima desta frequência o sinal é atenuado: a 2× fc cai ~12 dB, a 10× fc cai ~40 dB. O sinal útil do insuflador fica abaixo de ~2 Hz. O atraso é fixo: ≈ 225/fc ms (2 Hz ≈ 112 ms; 5 Hz ≈ 45 ms).' } ],
+    desc: 'Passa-baixa fixo de 2ª ordem (Butterworth: resposta plana até o corte, sem ondulação; num degrau passa ~4 % do valor final e acomoda): deixa passar o que está abaixo do corte e atenua o resto 40 dB por década. O atraso é sempre o mesmo, parado ou em movimento — é o tipo de filtro indicado para a malha de controle.'
+  },
   kalman: {
     nome: 'Kalman',
     params: [
@@ -1493,6 +1504,12 @@ class FiltroSinal {
   definir(cfg){ this.cfg = Object.assign({ tipo:'nenhum' }, cfg); this.zerar(); }
   zerar(){ this.buf = []; this.y = NaN; this.dx = 0; this.xant = NaN; this.P = NaN; }
   static alfa(dtMs, tauMs){ return 1 - Math.exp(-dtMs / Math.max(tauMs, 1e-6)); }
+  /* r59: biquad Butterworth (transformada bilinear com pré-distorção), Q = 1/√2 */
+  static butterCoef(fc, dtMs){
+    const fs = 1000 / dtMs, f = Math.min(fc, 0.45 * fs), K = Math.tan(Math.PI * f / fs), q = Math.SQRT1_2;
+    const n = 1 / (1 + K/q + K*K), b0 = K*K*n;
+    return { b0, b1: 2*b0, b2: b0, a1: 2*(K*K - 1)*n, a2: (1 - K/q + K*K)*n };
+  }
   passo(x, dtMs){
     if(!Number.isFinite(x)){ this.zerar(); return NaN; }
     const c = this.cfg, dt = Math.max(dtMs || 20, 1);
@@ -1500,6 +1517,13 @@ class FiltroSinal {
       case 'media': {
         this.buf.push(x); while(this.buf.length > c.n) this.buf.shift();
         return this.buf.reduce((a,b)=>a+b,0) / this.buf.length;
+      }
+      case 'butter2': {
+        if(!this.bq || this.bq.fc !== c.fc || Math.abs(this.bq.dt - dt) > 0.01*dt) this.bq = Object.assign(FiltroSinal.butterCoef(c.fc, dt), { fc: c.fc, dt });
+        const k = this.bq;
+        if(!Number.isFinite(this.y)){ this.x1 = this.x2 = this.y1 = this.y2 = x; this.y = x; return x; }   // começa em regime no 1º valor
+        const y = k.b0*x + k.b1*this.x1 + k.b2*this.x2 - k.a1*this.y1 - k.a2*this.y2;
+        this.x2 = this.x1; this.x1 = x; this.y2 = this.y1; this.y1 = y; this.y = y; return y;
       }
       case 'ema': {
         if(!Number.isFinite(this.y)) this.y = x;
@@ -1549,6 +1573,7 @@ class FiltroSinal {
     switch(c.tipo){
       case 'media': return (c.n - 1) / 2 * T;
       case 'ema': return emaAtraso(c.tau);
+      case 'butter2': return 1000 * Math.SQRT2 / (2*Math.PI*c.fc);   // atraso de grupo em baixa frequência
       case 'mediana_ema': return (c.n - 1) / 2 * T + emaAtraso(c.tau);
       case 'umeuro': { const tau = 1000/(2*Math.PI*c.fcmin), a = 1/(1+tau/T); return (1-a)/a*T; }
       case 'kalman': { const Pp = (c.Q + Math.sqrt(c.Q*c.Q + 4*c.Q*c.R)) / 2, K = Pp/(Pp + c.R); return (1-K)/K*T + (Math.max(1, c.nmed || 1) - 1) / 2 * T; }
@@ -3728,6 +3753,9 @@ function fftH(cfg, fs, fcExtra){
   switch(cfg.tipo){
     case 'media': return f => { const x = Math.PI*f*T; return Math.abs(x) < 1e-9 ? 1 : Math.abs(Math.sin(cfg.n*x) / (cfg.n*Math.sin(x))); };
     case 'ema': return emaH(alfaTau(cfg.tau));
+    case 'butter2': { const k = FiltroSinal.butterCoef(cfg.fc, 1000/fs); return f => { const w = 2*Math.PI*f*T, c1 = Math.cos(w), s1 = Math.sin(w), c2 = Math.cos(2*w), s2 = Math.sin(2*w);
+      const nr = k.b0 + k.b1*c1 + k.b2*c2, ni = -(k.b1*s1 + k.b2*s2), dr = 1 + k.a1*c1 + k.a2*c2, di = -(k.a1*s1 + k.a2*s2);
+      return Math.hypot(nr, ni) / Math.hypot(dr, di); }; }
     case 'mediana_ema': return emaH(alfaTau(cfg.tau));                    // a mediana não é linear: só a exponencial
     case 'umeuro': return emaH(alfaFc(fcExtra || cfg.fcmin));             // parado (fcmin) ou em movimento
     case 'kalman': { const Pp = (cfg.Q + Math.sqrt(cfg.Q*cfg.Q + 4*cfg.Q*cfg.R)) / 2; return emaH(Pp / (Pp + cfg.R)); }
@@ -4293,7 +4321,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r58 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r59 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4946,7 +4974,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r58]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r59]',
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
     '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
@@ -5051,7 +5079,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r58'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r59'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
