@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r59
+  Rev: r60
   Changelog:
+    r60 - Manômetros P1/P2: zero de exibição até 0,5 mmHg (antes 0,1). Tudo o
+          que arredonda para 0,5 mmHg ou menos (e negativo) aparece como 0,0;
+          o primeiro valor mostrado é 0,6. Só a exibição: CSV, filtros,
+          analisador, alarmes e calibração usam o valor completo.
     r59 - Filtros: novo "Passa-baixa Butterworth 2ª ordem" com frequência de
           corte ajustável (0,1–20 Hz, padrão 2 Hz). Atraso fixo ≈ 225/fc ms,
           atenuação de 40 dB por década; resposta |H(f)| no analisador.
@@ -833,7 +837,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada.">Painel Serial r59 · firmware: G491 r31 · G431 r30 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada.">Painel Serial r60 · firmware: G491 r31 · G431 r30 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -2018,8 +2022,8 @@ function estadoPressao(raw){
 function decodPressao(raw, escala = 10){ return estadoPressao(raw) === 'ok' ? raw/escala : NaN; }
 const ROTULO_ESTADO = { sem:'SEM LEITURA', zerando:'ZERANDO', falha:'FALHA NO ZERO' };
 
-/* r27: exibição dos manômetros - até 0,1 mmHg (e negativo) mostra 0 */
-const LIMITE_ZERO_MMHG = 0.1;
+/* r27: exibição dos manômetros - até LIMITE_ZERO_MMHG (e negativo) mostra 0; r60: 0,5 mmHg (era 0,1) */
+const LIMITE_ZERO_MMHG = 0.5;
 function pressaoParaMostrar(v){
   if(!Number.isFinite(v)) return v;
   const d = Math.round(v * 10) / 10;            // r40: tela em 0,1 mmHg, como antes
@@ -4321,7 +4325,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r59 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r60 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4974,7 +4978,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r59]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r60]',
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
     '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
@@ -5079,7 +5083,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r59'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r60'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
