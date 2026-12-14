@@ -1,8 +1,17 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r57
+  Rev: r58
   Changelog:
+    r58 - Taxa de amostragem: depois de uma pausa (conexão, F5, zero, tela
+          travada) os quadros represados chegam juntos e a estimativa ia para
+          ~1 ms (eixo da FFT em kHz e filtros com dt errado por 1–2 s). Agora a
+          contagem só vale cobrindo >= 1 s, fica entre 5 e 50 ms, ignora
+          chegadas < 2 ms e, enquanto não é confiável, usa 10 ms (placa r31).
+          Analisador: marcação do pico com memória (só troca se outro passar
+          com folga de ~3,5 dB; some após 4 s sem aparecer). Filtros: atraso do
+          1€ mostrado parado, a 1 e a 10 mmHg/s e a distância máxima em
+          movimento (1/(2πβ) mmHg). Etiqueta da versão na barra superior.
     r57 - Leitor: um quadro só é considerado "isolado" depois de 1 s sem dados
           (antes 100 ms). Com o analisador aberto a tela trava 100–250 ms, os
           quadros chegam juntos depois e os 4 primeiros eram descartados: ~3,5 %
@@ -711,6 +720,8 @@
   /* ===== r41: calibração das pressões ===== */
   #vistaPainel[hidden], .cal-vista[hidden]{ display:none !important; }
   .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
+  .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
+  @media (max-width:700px){ .versao-tag{ font-size:10px; white-space:normal; text-align:right; } }
   .cal-abas button{ background:none; border:none; border-bottom:3px solid transparent; padding:10px 18px; color:#BFD8E2; font-weight:700; font-size:13.5px; cursor:pointer; }
   .cal-abas button.at{ color:#F5F5F0; border-color:#E7B93C; }
   .cal-abas button svg{ width:12px; height:12px; margin-left:6px; vertical-align:-1px; }
@@ -819,6 +830,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada.">Painel Serial r58 · firmware: G491 r31 · G431 r30 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -951,7 +963,7 @@
       <div class="filt-param" id="filtParam"></div>
 
       <div class="filt-medidas">
-        <span class="atraso">Atraso estimado: <b id="filtAtraso">--</b> ms</span>
+        <span class="atraso">Atraso estimado: <b id="filtAtraso">--</b></span>
         <span>Ruído bruto (desvio, 2 s): <b id="filtRuidoB">--</b> mmHg</span>
         <span>Ruído filtrado: <b id="filtRuidoF">--</b> mmHg</span>
         <span>Taxa: <b id="filtTaxa">--</b> Hz</span>
@@ -1578,9 +1590,10 @@ function filtSalvar(){
 /* histórico para o gráfico e o ruído: últimos 10 s */
 const FILT_JANELA_MS = 10000;
 const filtHist = { p1:[], p2:[], dp:[] };   // {t, b, f}
-let filtUltimoT = 0, filtPeriodo = 20;
+let filtUltimoT = 0, filtPeriodo = 10;   // r58: placa r31 = 100 Hz
 let filtAba = 'p1';
 const filtTempos = [];
+let filtIgnorarAte = 0;
 let filtRuidoMedindo = null;               // {sinal, fim, vals:[]}
 
 /* chamado a cada quadro com os valores brutos; devolve os filtrados */
@@ -1590,13 +1603,21 @@ function filtrarQuadro(p1, p2){
   filtUltimoT = t;
   // r47: período pela contagem de quadros nos últimos ~2 s (quadros que chegam juntos num
   // mesmo pacote USB têm dt = 0; a média por contagem não é enganada por isso)
-  if(dt > 500) filtTempos.length = 0;
-  filtTempos.push(t); if(filtTempos.length > 201) filtTempos.shift();
-  if(filtTempos.length >= 21){
-    let T = (t - filtTempos[0]) / (filtTempos.length - 1);
+  // r58: depois de uma pausa os quadros represados chegam de uma vez; os 300 ms seguintes não entram
+  // na contagem (senão a rajada domina a janela e o período sai ~5 ms)
+  if(dt > 500){ filtTempos.length = 0; filtIgnorarAte = t + 300; }
+  if(t >= filtIgnorarAte){ filtTempos.push(t); if(filtTempos.length > 401) filtTempos.shift(); }
+  // r58: a contagem só vale cobrindo >= 1 s de chegadas (logo depois de uma pausa os quadros
+  // represados chegam juntos e davam ~1 ms -> eixo da FFT em kHz); limite 5–50 ms
+  const span = filtTempos.length ? t - filtTempos[0] : 0;
+  if(filtTempos.length >= 21 && span >= 1000){
+    let T = span / (filtTempos.length - 1);
+    T = Math.min(50, Math.max(5, T));
     for(const nom of [10, 20]) if(Math.abs(T - nom) / nom < 0.08) T = nom;   // placa: 100 Hz (r31) ou 50 Hz (antigo)
     filtPeriodo = T;
-  } else if(dt > 0 && dt < 200) filtPeriodo += 0.05 * (dt - filtPeriodo);
+  }
+  // enquanto a contagem não cobre 1 s, mantém o último período confiável (começa em 10 ms = placa r31):
+  // o dt entre quadros chegando em pacotes USB não serve para estimar
   const dpB = (Number.isFinite(p1) && Number.isFinite(p2)) ? p1 - p2 : NaN;
   // r47: o passo usa o período suavizado (o dt de chegada no navegador tem jitter de USB/serial)
   const f1 = filtros.p1.passo(p1, filtPeriodo), f2 = filtros.p2.passo(p2, filtPeriodo), fdp = filtros.dp.passo(dpB, filtPeriodo);
@@ -1659,7 +1680,16 @@ function filtRuidoConcluir(){
 function filtAtualizarInfo(){
   const T = filtPeriodo;
   const at = filtros[filtAba].atrasoMs(T);
-  document.getElementById('filtAtraso').textContent = Math.round(at) + (filtros[filtAba].cfg.tipo === 'umeuro' ? ' (parado)' : '');
+  const c1 = filtros[filtAba].cfg;
+  if(c1.tipo === 'umeuro'){
+    // r58: o 1€ abre o corte com a velocidade: fc = fcmin + β·|v|; distância em mmHg = v·τ, que tende a 1/(2πβ)
+    const tauV = v => 1000 / (2*Math.PI*(c1.fcmin + c1.beta*v));
+    const lag = c1.beta > 0 ? 1/(2*Math.PI*c1.beta) : NaN;
+    document.getElementById('filtAtraso').innerHTML = Math.round(at) + ' ms parado' +
+      '<span style="font-weight:400;font-size:0.82em;color:#DCE8EC"> · em movimento: ' + Math.round(tauV(1)) + ' ms a 1 mmHg/s · ' +
+      Math.round(tauV(10)) + ' ms a 10 mmHg/s (fica ' + filtFmt(10 * tauV(10) / 1000, 2) + ' mmHg atrás' +
+      (Number.isFinite(lag) ? '; no máximo ' + filtFmt(lag, 2) + ' mmHg' : '') + ')</span>';
+  } else document.getElementById('filtAtraso').textContent = Math.round(at) + ' ms';
   const h = filtHist[filtAba], t = performance.now(), rec = h.filter(e => t - e.t <= 2000);
   document.getElementById('filtRuidoB').textContent = filtFmt(filtDesvio(rec.map(e=>e.b)), 3);
   document.getElementById('filtRuidoF').textContent = filtFmt(filtDesvio(rec.map(e=>e.f)), 3);
@@ -3871,6 +3901,35 @@ function fftMsg(t, tipo){ const e = document.getElementById('fftMsg'); e.textCon
 
 /* ---- desenho ---- */
 const FFT_COR = { bruto:'#9FB3BB', filtrado:'#e76624', ruido:'#5DA9E9', operacao:'#F4C430' };
+/* r58: memória da marcação do pico. O espectro ao vivo tem poucas médias e um pico a ~10 dB do
+   piso entra e sai do critério de 8 dB a cada redesenho. O pico marcado só é trocado se outro
+   passar dele com folga (x1,5 ≈ 3,5 dB) e só some depois de 4 s sem ser achado. */
+const FFT_MEM_FOLGA = 1.5, FFT_MEM_SEG = 4;
+function fftTolPico(sp){ return Math.max(0.3, 3 * (sp.df || 0.05) * Math.round(sp.pad || 1)); }
+function fftAmpEm(sp, f){
+  const k0 = Math.round(f / sp.df), g = 2 * Math.round(sp.pad || 1); let m = 0;
+  for(let d = -g; d <= g; d++) m = Math.max(m, sp.amp[k0 + d] || 0);
+  return m;
+}
+function fftPicoMemoria(sp, picos, sinal, piso){
+  const agora = performance.now(), tol = fftTolPico(sp);
+  // só marca o que está >= 6 dB acima do piso geral (um "pico" local no meio do ruído não interessa)
+  const acima = a => !Number.isFinite(piso) || a >= 2 * piso;
+  picos = picos.filter(p => acima(p.amp));
+  let m = fftEst.picoMem;
+  if(m && (m.sinal !== sinal || m.fmax !== sp.f[sp.f.length - 1])) m = null;   // trocou o sinal ou a amostragem
+  if(fftEst.congelado) return m ? { f: m.f, amp: fftAmpEm(sp, m.f) } : (picos[0] || null);
+  const perto = m ? picos.find(p => Math.abs(p.f - m.f) <= tol) : null;
+  const melhor = picos[0];
+  if(m && perto){ m.f = perto.f; m.amp = perto.amp; m.t = agora; }
+  else if(m && acima(fftAmpEm(sp, m.f)) && fftAmpEm(sp, m.f) >= 2.5 * piso) m.t = agora;   // pico largo que não passou no critério local, mas segue bem acima do piso
+  if(melhor && (!m || (melhor !== perto && melhor.amp > FFT_MEM_FOLGA * (perto ? perto.amp : fftAmpEm(sp, m.f))) ||
+                (!perto && agora - m.t > FFT_MEM_SEG * 1000)))
+    m = { f: melhor.f, amp: melhor.amp, t: agora, sinal, fmax: sp.f[sp.f.length - 1] };
+  if(m && agora - m.t > FFT_MEM_SEG * 1000) m = null;
+  fftEst.picoMem = m;
+  return m ? { f: m.f, amp: perto ? perto.amp : fftAmpEm(sp, m.f) } : null;
+}
 function fftEixoX(W, ml, mr, fmax){
   const log = fftEst.eixo === 'log', fmin = 0.05;
   return log ? (f => ml + (Math.log10(Math.max(f, fmin)) - Math.log10(fmin)) / (Math.log10(fmax) - Math.log10(fmin)) * (W - ml - mr))
@@ -3930,10 +3989,10 @@ function fftDesenhar(){
       ctx.fillStyle = '#5DA9E9'; ctx.fillText(tp, ml + 8*dpr, y - 7*dpr);
     }
     const picos = fftPicos(sp).filter(p => p.f >= 1);   // r57: abaixo de 1 Hz é deriva/movimento lento, não entra no zoom automático
-    picos.slice(1, 4).forEach(p => { const x = X(p.f), y = Y(val(p.amp));
+    const pk = fftPicoMemoria(sp, picos, s, piso);            // r58: marcação com memória
+    picos.filter(p => !pk || Math.abs(p.f - pk.f) > fftTolPico(sp)).slice(0, 3).forEach(p => { const x = X(p.f), y = Y(val(p.amp));
       ctx.fillStyle = '#BFD8E2'; ctx.beginPath(); ctx.arc(x, y, 2.5*dpr, 0, 2*Math.PI); ctx.fill();
       ctx.fillText(fmtN(p.f, p.f < 1 ? 2 : 1) + ' Hz', x + 5*dpr, y - 5*dpr); });
-    const pk = picos[0];
     fftEst.picoAuto = pk ? pk.f : null;
     if(pk){
       const x = X(pk.f), y = Y(val(pk.amp));
@@ -4234,7 +4293,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r57 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r58 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4887,7 +4946,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r57]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r58]',
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
     '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
@@ -4992,7 +5051,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r57'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r58'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
