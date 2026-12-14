@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r56
+  Rev: r57
   Changelog:
+    r57 - Leitor: um quadro só é considerado "isolado" depois de 1 s sem dados
+          (antes 100 ms). Com o analisador aberto a tela trava 100–250 ms, os
+          quadros chegam juntos depois e os 4 primeiros eram descartados: ~3,5 %
+          das amostras sumiam (CSV e FFT com buracos). Simulador da válvula só
+          roda com a aba da válvula aberta (antes marcava o CSV como simulador).
+          Zoom/acompanhamento automático do pico ignora abaixo de 1 Hz.
     r56 - Visor dos manômetros mostra "--.-" em toda situação sem dados frescos,
           inclusive antes da primeira conexão (antes mostrava 0.0 em AGUARDANDO).
     r55 - Selos de temperatura sempre visíveis: mostram "-- °C" enquanto não
@@ -1875,7 +1881,8 @@ function pressostatos(ent, sai){
 const rxBuf = [];
 const QUADROS_SEGUIDOS_MIN = 5;
 let quadrosSeguidos = 0, quadrosDescartados = 0, tUltimoBom = 0;
-const INTERVALO_MAX_MS = 100;
+const INTERVALO_MAX_MS = 1000;   // r57: era 100 ms. O tempo é o de chegada no navegador: quando a tela trava
+                                 // 100–250 ms, os quadros chegam juntos depois, e com 100 ms os 4 primeiros eram jogados fora
 function plausivel(r1, r2, rv){
   const ok = r => (r >= -32000 && r <= 32000) || (r >= 0x7FFD && r <= 0x7FFF);
   if(rv & 0x2000) return ok(r1) && (rv & 0x1FF8) === 0 && (rv & 7) <= 5;   // r35: autoteste
@@ -3922,7 +3929,7 @@ function fftDesenhar(){
       ctx.fillStyle = 'rgba(10,27,34,0.8)'; ctx.fillRect(ml + 4*dpr, y - 19*dpr, wp + 8*dpr, 16*dpr);
       ctx.fillStyle = '#5DA9E9'; ctx.fillText(tp, ml + 8*dpr, y - 7*dpr);
     }
-    const picos = fftPicos(sp).filter(p => p.f >= 0.3);
+    const picos = fftPicos(sp).filter(p => p.f >= 1);   // r57: abaixo de 1 Hz é deriva/movimento lento, não entra no zoom automático
     picos.slice(1, 4).forEach(p => { const x = X(p.f), y = Y(val(p.amp));
       ctx.fillStyle = '#BFD8E2'; ctx.beginPath(); ctx.arc(x, y, 2.5*dpr, 0, 2*Math.PI); ctx.fill();
       ctx.fillText(fmtN(p.f, p.f < 1 ? 2 : 1) + ' Hz', x + 5*dpr, y - 5*dpr); });
@@ -4227,7 +4234,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r56 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r57 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -4699,8 +4706,9 @@ function vvExportar(){
 let vvUltT = performance.now();
 setInterval(() => {
   const t = performance.now(), dt = t - vvUltT; vvUltT = t; const c = vv.c;
-  if(vv.fonte === 'sim') vvSimPasso(dt);
-  else { vv.p1 = vvP1Placa; }
+  const vvAbaAberta = calVista === 'vazao' && vz.sub === 'valvula';
+  if(vv.fonte === 'sim' && vvAbaAberta) vvSimPasso(dt);   // r57: simulador só com a aba da válvula aberta
+  else { vv.p1 = vvP1Placa; if(vv.fonte === 'sim'){ vv.tImed = 0; vv.cmd = 0; } }
   if(Number.isFinite(vv.p1)){ vv.hist.push({ t, p: vv.p1 }); while(vv.hist.length && t - vv.hist[0].t > 4000) vv.hist.shift(); }
   if(c.etapa === 1 && c.ab.rodando){
     vvComandar(Math.min(VV_IMAX, vv.cmd + vv.par.rampa * dt / 1000));
@@ -4879,7 +4887,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r56]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r57]',
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
     '- Vazão no manômetro (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + '): ' + vvF(gaugeVazao.target, 1) + ' L/min · Venturi ' + vvF(vvVenQ, 1) + ' · válvula ' + vvF(vvValQ, 1),
@@ -4984,7 +4992,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r56'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r57'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
