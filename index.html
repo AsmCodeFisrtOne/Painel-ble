@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r70
+  Rev: r71
   Changelog:
+    r71 - Manômetro PACIENTE: o selo de texto virou um LED no canto oposto ao
+          da temperatura (verde = estática medida na pausa, âmbar = com fluxo
+          pela curva da linha, cinza = último valor retido, apagado = sem
+          leitura; o texto fica no "title"). Novo mostrador de 7 segmentos
+          abaixo do manômetro de vazão: VOLUME DE GÁS usado (litros, integral
+          da vazão mostrada), com botão para zerar; guardado no navegador.
+          CSV: coluna volume_L.
     r70 - Manômetro PACIENTE não fica mais cinza com a linha calibrada: fora
           da pausa usa sempre P2 − erro(Q), em qualquer vazão (antes só com
           Q > 0,5 L/min; com o comercial pulsando ou com vazão baixa caía no
@@ -805,8 +812,20 @@
   #vistaPainel[hidden], .cal-vista[hidden]{ display:none !important; }
   .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
   .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
-  .est-info{ position:absolute; top:2%; left:0; text-align:left; background:rgba(10,27,34,0.75); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:3px 9px; font-size:12px; color:#8FA9B3; pointer-events:none; }
-  .est-info.velha{ color:#E7B93C; }
+  .est-led{ position:absolute; top:3%; left:3%; width:16px; height:16px; border-radius:50%; background:#24343A; border:2px solid rgba(255,255,255,0.25); box-shadow:inset 0 -2px 3px rgba(0,0,0,.4); }
+  .est-led.estatica{ background:#3FD26E; box-shadow:0 0 10px #3FD26E, inset 0 -2px 3px rgba(0,0,0,.3); }
+  .est-led.fluxo{ background:#E7B93C; box-shadow:0 0 10px #E7B93C, inset 0 -2px 3px rgba(0,0,0,.3); }
+  .est-led.retida{ background:#8FA9B3; }
+  .vol-card{ display:flex; flex-direction:column; align-items:center; gap:6px; background:#0A1B22; border:2px solid #1D6F8C; border-radius:14px; padding:10px 14px 12px; box-sizing:border-box; }
+  .layout .vol-card{ width:clamp(200px, min(24vw, calc((100vh - 120px) / 3)), 420px); }
+  .vol-topo{ display:flex; justify-content:space-between; align-items:center; width:100%; font-size:12px; font-weight:800; letter-spacing:.6px; color:#DCE8EC; }
+  .vol-zerar{ background:transparent; color:#DCE8EC; border:1px solid rgba(255,255,255,0.35); border-radius:8px; padding:3px 10px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px; }
+  .vol-zerar svg{ width:12px; height:12px; }
+  .vol-visor{ position:relative; width:100%; background:#061014; border:1px solid rgba(255,255,255,0.12); border-radius:8px; padding:8px 10px; box-sizing:border-box; text-align:right; font-family:'DSEG7',monospace; font-weight:bold; font-size:clamp(26px, 2.6vw, 40px); color:#E7B93C; }
+  .vol-dig{ position:relative; display:inline-block; }
+  .vol-visor .fundo{ position:absolute; right:0; top:0; color:rgba(231,185,60,0.08); pointer-events:none; }
+  .vol-visor .un{ font-family:inherit; }
+  .vol-unid{ font-family:system-ui, sans-serif; font-size:13px; font-weight:800; color:#E7B93C; margin-left:6px; }
   #gaugeP2.fluxo{ filter:sepia(.55) saturate(1.4); }
   #gaugeP2.retido{ filter:grayscale(1) opacity(.65); transition:filter .3s; }
   .aviso-p1{ position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:50; max-width:90vw; box-shadow:0 4px 14px rgba(0,0,0,.4); background:#E7B93C; color:#0A1B22; font-weight:700; padding:6px 10px; border-radius:8px; margin:4px 0; font-size:13px; }
@@ -924,7 +943,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r70 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r71 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -985,9 +1004,13 @@
   <div class="gauges">
     <div class="aviso-p1" id="avisoP1" hidden></div>
 <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens velho" id="tempP1" title="Temperatura do sensor P1 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
-    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="est-info" id="estInfo">aguardando pausa</div><div class="temp-sens velho" id="tempP2" title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="est-led" id="estInfo" title="aguardando pausa"></div><div class="temp-sens velho" id="tempP2" title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
     <button class="tela-cheia-sair" id="telaCheiaSair" title="Voltar (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2 V6 H2 M10 2 V6 H14 M6 14 V10 H2 M10 14 V10 H14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Voltar</button>
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas><div class="vm-met" id="vmMet">VENTURI</div></div>
+    <div class="vol-card" id="volCard">
+      <div class="vol-topo"><span>VOLUME DE GÁS</span><button class="vol-zerar" id="volZerar" title="Zerar o volume"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8 A5 5 0 1 1 11.5 4.4 M11.5 1.5 V4.6 H8.4" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>Zerar</button></div>
+      <div class="vol-visor"><span class="vol-dig"><span class="fundo">8888.8</span><span id="volValor">0.0</span></span><span class="vol-unid">L</span></div>
+    </div>
   </div>
 
   <div class="configs">
@@ -1962,7 +1985,8 @@ function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
     filtNum(vvVenQ, 2), filtNum(vvValQ, 2), filtNum(vv.cmd, 1), filtNum(vvTemCorrente() ? vv.imed : NaN, 1), vv.metodo + (vv.fonte === 'sim' && vvTemCorrente() ? '_simulador' : ''),
     filtNum(f1 + bern.c1, 3), filtNum(f2 + bern.c2, 3), filtNum(bern.c1, 3), filtNum(bern.c2, 3),   // r62
     est.emPausa ? 1 : 0, filtNum(est.valor, 3), filtNum(estIdadeMs(), 0),   // r66
-    filtNum(linView.mostrado, 3), linView.modo, filtNum(linView.modo === 'fluxo' ? linView.erro : NaN, 3)   // r68
+    filtNum(linView.mostrado, 3), linView.modo, filtNum(linView.modo === 'fluxo' ? linView.erro : NaN, 3),   // r68
+    filtNum(vol.litros, 3)   // r71
   ].join(';'));
   gravChecar();
 }
@@ -1981,7 +2005,7 @@ function gravSalvar(g, parte){
     `# Estática (r66): |P1−P2| < ${estCfg.limDp} mmHg, estável ${estCfg.limEst} mmHg, descarte ${estCfg.descMs} ms, mínimo ${estCfg.minAm} amostras, idade máxima ${estCfg.idadeS} s · pausas ${est.nPausas}, duração média ${Number.isFinite(est.durMedia) ? est.durMedia.toFixed(0) : '--'} ms, período médio ${Number.isFinite(est.periodo) ? est.periodo.toFixed(0) : '--'} ms`,
     `# Vazão (r65): ΔP = ${venturi.p1Estreito ? 'P2 − P1' : 'P1 − P2'} · pressão do paciente pela saída ${venturi.corrigirP ? 'LIGADA: tomada do P2 ' + venturi.dP2 + ' mm, ponta ' + venturi.dSai + ' mm (P2_corrigido = P2 filtrado + corr_P2 = paciente)' : 'desligada'}`,
     `# Calibração: G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa; T_* = temperatura do SP160 (°C)`,
-    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao;P1_corrigido;P2_paciente;corr_P1;corr_P2;em_pausa;P_estatica_mmHg;idade_estatica_ms;P_paciente_mostrada;modo_paciente;erro_linha_mmHg'
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao;P1_corrigido;P2_paciente;corr_P1;corr_P2;em_pausa;P_estatica_mmHg;idade_estatica_ms;P_paciente_mostrada;modo_paciente;erro_linha_mmHg;volume_L'
   ];
   const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
   const d = g.inicio, z = n => String(n).padStart(2,'0');
@@ -2238,14 +2262,17 @@ function estAmostra(p1, p2, e1, e2){
 function estIdadeMs(){ return Number.isFinite(est.valor) ? performance.now() - est.tValor : NaN; }
 function estVelha(){ const i = estIdadeMs(); return !(i <= estCfg.idadeS * 1000); }
 function estMostrar(){
+  // r71: LED no lugar do texto (o texto vai no title)
   const el = document.getElementById('estInfo'); if(!el) return;
   const f = (v, c=0) => Number.isFinite(v) ? v.toFixed(c).replace('.', ',') : '--';
   const idade = estIdadeMs();
-  if(!Number.isFinite(est.valor)) el.textContent = 'aguardando pausa';
-  else if(est.emPausa && idade < 200) el.textContent = 'em pausa · medindo';
-  else if(typeof linView !== 'undefined' && linView.modo === 'fluxo') el.textContent = 'com fluxo · linha calibrada';
-  else el.textContent = 'estática há ' + f(idade/1000, 1) + ' s';
-  el.classList.toggle('velha', Number.isFinite(est.valor) && estVelha() && !(typeof linView !== 'undefined' && linView.modo === 'fluxo'));
+  const modo = (typeof linView !== 'undefined') ? linView.modo : '--';
+  let cls = '', tit;
+  if(modo === 'estatica'){ cls = 'estatica'; tit = est.emPausa && idade < 200 ? 'Estática: em pausa, medindo' : 'Estática há ' + f(idade/1000, 1) + ' s'; }
+  else if(modo === 'fluxo'){ cls = 'fluxo'; tit = 'Com fluxo: P2 − erro da linha (curva calibrada)'; }
+  else if(modo === 'retida'){ cls = 'retida'; tit = 'Último valor estático, há ' + f(idade/1000, 1) + ' s (sem calibração da linha)'; }
+  else tit = Number.isFinite(est.valor) ? 'Sem leitura' : 'Aguardando pausa';
+  el.className = 'est-led ' + cls; el.title = tit;
   const st = document.getElementById('estStats');
   if(st) st.textContent = 'pausas: ' + est.nPausas + ' · última ' + f(est.ultDur) + ' ms · duração (mediana) ' + f(est.durMedia) + ' ms · período (mediana) ' + f(est.periodo) + ' ms · última estática ' + f(est.valor, 2) + ' mmHg';
   const r = document.getElementById('estResumo');
@@ -2332,6 +2359,26 @@ function linAmostra(p2, q){
 }
 linAjustar(); linRender();
 
+/* ============ r71: volume de gás usado (integral da vazão mostrada) ============ */
+const vol = { litros:0, tAnt:0 };
+try{ const v = Number(localStorage.getItem('volumeGasL')); if(v >= 0) vol.litros = v; }catch(e){}
+function volSalvar(){ try{ localStorage.setItem('volumeGasL', String(vol.litros)); }catch(e){} }
+function volAmostra(q){
+  const t = performance.now(), dt = vol.tAnt ? t - vol.tAnt : 0; vol.tAnt = t;
+  if(dt > 0 && dt < 250 && Number.isFinite(q) && q > 0) vol.litros += q * dt / 60000;
+}
+function volMostrar(){
+  const el = document.getElementById('volValor'); if(!el) return;
+  const v = Math.min(vol.litros, 99999.9);
+  el.textContent = v < 10000 ? v.toFixed(1) : v.toFixed(0);
+}
+setInterval(volMostrar, 200);
+setInterval(volSalvar, 2000);
+document.getElementById('volZerar').onclick = () => {
+  if(vol.litros > 0 && !confirm('Zerar o volume de gás (' + vol.litros.toFixed(1).replace('.', ',') + ' L)?')) return;
+  vol.litros = 0; volSalvar(); volMostrar();
+};
+
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   // r41: calibração das pressões (coleta usa o bruto; o resto usa o corrigido)
   calQuadro(p1, p2, e1, e2);
@@ -2356,6 +2403,7 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   // r68: pausa -> estática; com fluxo e linha calibrada -> P2 − erro(Q); senão último estático em cinza (r67)
   const qAgora = gaugeVazao.target;
   linAmostra(p2, qAgora);
+  volAmostra(qAgora);   // r71
   linView.p2 = p2;
   const pausaFresca = est.emPausa && estIdadeMs() < 200;
   const comFluxo = lin.ok && Number.isFinite(qAgora) && Number.isFinite(f2) && e2 === 'ok';   // r70: qualquer vazão
@@ -4729,7 +4777,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r70 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r71 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5382,7 +5430,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r70]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r71]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5488,7 +5536,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r70'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r71'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
