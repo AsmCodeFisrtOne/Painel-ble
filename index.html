@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r61
+  Rev: r62
   Changelog:
+    r62 - Venturi: posição das tomadas configurável (padrão: P1 no trecho
+          ESTREITO, P2 no LARGO; ΔP da vazão = P2 − P1). Diâmetros internos
+          padrão 6 mm (largo) e 4,6 mm (estreito), usados também na correção.
+          Nova opção "Corrigir P1 e P2 pela vazão (Bernoulli)": gás
+          incompressível, sem perdas, altura desprezada:
+              P_corrigida = P_medida + ½·ρ·(Q / A_da_tomada)²
+          com Q = vazão mostrada (Venturi calibrado ou válvula estimada) e
+          ρ do CO₂ (P_atm 694 mmHg, 22 °C). Manômetros e alarme usam a pressão
+          corrigida; linha ao vivo com a correção de cada sensor no cartão do
+          Venturi. CSV: colunas P1_corrigido, P2_corrigido, corr_P1, corr_P2.
+          Relatório: posição, diâmetros e correção.
     r61 - Quadro de temperatura (0xAA) com o modo de leitura dos sensores no
           byte 5 (G491 r36): bit 7 = válido, bit 0 = P1 pelo DAV, bit 1 = P2
           pelo DAV. A barra superior mostra "leitura: P1 DAV · P2 DAV" (ou
@@ -735,6 +746,9 @@
   .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
   .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
   .modo-leitura.alerta{ color:#E7B93C; font-weight:600; }
+  .vent-chk{ display:inline-flex; align-items:center; gap:6px; font-weight:600; }
+  .vent-corr{ font-family:ui-monospace,Consolas,monospace; color:#F5F5F0; }
+  .vent-nota{ font-size:12px; color:#9FC1CD; margin:2px 0 10px; line-height:1.4; }
   @media (max-width:700px){ .versao-tag{ font-size:10px; white-space:normal; text-align:right; } }
   .cal-abas button{ background:none; border:none; border-bottom:3px solid transparent; padding:10px 18px; color:#BFD8E2; font-weight:700; font-size:13.5px; cursor:pointer; }
   .cal-abas button.at{ color:#F5F5F0; border-color:#E7B93C; }
@@ -844,7 +858,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r61 · firmware: G491 r36 · G431 r35 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r62 · firmware: G491 r36 · G431 r35 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -1106,16 +1120,24 @@
 
       <table class="vent-tab">
         <thead>
-          <tr><th>PONTO</th><th>VAZÃO REAL MEDIDA (L/min)</th><th>ΔP MÉDIO (mmHg)</th><th>K</th><th>Cd</th><th>SITUAÇÃO</th><th></th></tr>
+          <tr><th>PONTO</th><th>VAZÃO REAL MEDIDA (L/min)</th><th>ΔP MÉDIO (largo − estreito, mmHg)</th><th>K</th><th>Cd</th><th>SITUAÇÃO</th><th></th></tr>
         </thead>
         <tbody id="ventTbody"></tbody>
       </table>
 
       <div class="vent-linha">
-        <span>Opcional, só para mostrar o Cd:</span>
-        <label>D1 <input id="ventD1" type="number" step="0.01" min="0"> mm</label>
-        <label>D2 <input id="ventD2" type="number" step="0.01" min="0"> mm</label>
+        <span>Geometria (diâmetros internos):</span>
+        <label>Trecho largo <input id="ventD1" type="number" step="0.01" min="0"> mm</label>
+        <label>Trecho estreito <input id="ventD2" type="number" step="0.01" min="0"> mm</label>
+        <label>P1 está no trecho
+          <select id="ventP1Pos"><option value="estreito">estreito</option><option value="largo">largo</option></select>
+        </label>
       </div>
+      <div class="vent-linha">
+        <label class="vent-chk"><input type="checkbox" id="ventCorrigir"> Corrigir P1 e P2 pela vazão (Bernoulli)</label>
+        <span class="vent-corr" id="ventCorrInfo">--</span>
+      </div>
+      <div class="vent-nota">P_corrigida = P_medida + ½·ρ·(Q/A)², com A = área do trecho onde fica cada tomada e Q = vazão mostrada. Gás tratado como incompressível, sem perdas entre as tomadas (o K calibrado absorve) e sem efeito de altura. Corrige o efeito da velocidade no manifold; a perda depois dele (mangueira, trocarte) não entra.</div>
 
       <div class="vent-grafico">
         <div class="vent-legenda">
@@ -1822,7 +1844,8 @@ function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
     filtNum(filtVazaoMostrada,2), filtEstado.ent ? 1 : 0, filtEstado.sai ? 1 : 0, filtEstado.e1, filtEstado.e2,
     filtNum(calUltimo.r1,2), filtNum(calUltimo.r2,2),
     filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t1 : NaN, 2), filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t2 : NaN, 2),
-    filtNum(vvVenQ, 2), filtNum(vvValQ, 2), filtNum(vv.cmd, 1), filtNum(vvTemCorrente() ? vv.imed : NaN, 1), vv.metodo + (vv.fonte === 'sim' && vvTemCorrente() ? '_simulador' : '')
+    filtNum(vvVenQ, 2), filtNum(vvValQ, 2), filtNum(vv.cmd, 1), filtNum(vvTemCorrente() ? vv.imed : NaN, 1), vv.metodo + (vv.fonte === 'sim' && vvTemCorrente() ? '_simulador' : ''),
+    filtNum(f1 + bern.c1, 3), filtNum(f2 + bern.c2, 3), filtNum(bern.c1, 3), filtNum(bern.c2, 3)   // r62
   ].join(';'));
   gravChecar();
 }
@@ -1837,8 +1860,9 @@ function gravSalvar(g, parte){
   const cab = [
     `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')} · parte ${parte} de até ${GRAV_PARTES} (sessão iniciada em ${gravSessao ? gravSessao.inicio.toLocaleString('pt-BR') : g.inicio.toLocaleString('pt-BR')})`,
     `# Filtros: ` + ['p1','p2','dp'].map(s => FILT_SINAIS[s] + '=' + JSON.stringify(filtros[s].cfg)).join(' | '),
+    `# Venturi (r62): P1 no trecho ${venturi.p1Estreito ? 'ESTREITO' : 'LARGO'} · largo ${venturi.d1} mm · estreito ${venturi.d2} mm · correção de Bernoulli ${venturi.corrigirP ? 'LIGADA (P_corrigido = filtrado + corr)' : 'desligada'}`,
     `# Calibração: G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa; T_* = temperatura do SP160 (°C)`,
-    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao'
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao;P1_corrigido;P2_corrigido;corr_P1;corr_P2'
   ];
   const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
   const d = g.inicio, z = n => String(n).padStart(2,'0');
@@ -2067,12 +2091,14 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   // r36: exibição filtrada (alarme e calibração continuam no bruto)
   const { f1, f2, fdp } = filtrarQuadro(p1, p2);
   filtEstado.e1 = e1; filtEstado.e2 = e2;
-  gaugeP1.target = pressaoParaMostrar(f1);
-  gaugeP2.target = pressaoParaMostrar(f2);
   const p1v = Number.isFinite(f1) ? f1 : p1;
   gaugeVazao.target = vvEscolherVazao(vazaoParaMostrar(p1v, Number.isFinite(fdp) ? p1v - fdp : NaN, vazao));   // r51: método escolhido
   vvP1Placa = p1;
   filtVazaoMostrada = gaugeVazao.target;
+  // r62: correção de Bernoulli com a vazão mostrada (0 se sem vazão ou sem calibração)
+  bernCalcular(gaugeVazao.target, p1v);
+  gaugeP1.target = pressaoParaMostrar(f1 + bern.c1);
+  gaugeP2.target = pressaoParaMostrar(f2 + bern.c2);
   if(vv.metodo === 'venturi' && venturi.fonte === 'venturi' && ventCalibrado()){
     if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
     else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
@@ -2090,7 +2116,7 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     gaugeVazao.target = NaN; gaugeVazao.rotuloNaN = zp.estado === 'zerando' ? 'ZERANDO' : 'ZERO OK';
   }
   ventAmostra(p1, p2);
-  avaliarAlarme(p1, p2);
+  avaliarAlarme(p1 + bern.c1, p2 + bern.c2);   // r62: alarme com a pressão corrigida (sempre >= medida)
 }
 
 /* ============ Cartão central de zeragem ============
@@ -2189,7 +2215,7 @@ const VENT_STORAGE     = 'painelSerial.venturi.v1';
 const IPP3_PADRAO      = { 2:[5,45], 3:[5,15,45], 4:[5,10,20,45], 5:[5,10,15,30,45] };
 
 let venturi = {
-  fonte:'venturi', metodo:'completo', d1:10, d2:3, pontos:{}, data:null,
+  fonte:'venturi', metodo:'completo', d1:6, d2:4.6, p1Estreito:true, corrigirP:true, pontos:{}, data:null,
   ipp3:{ n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null }
 };
 let ventCal = null;          // calibração em andamento: {n, real, ini, dp:[], rho:[], falha}
@@ -2265,8 +2291,10 @@ function ventInvalidarK(){ ventKCache = null; }
 function uDe(dp, rho){ return Math.sqrt(Math.max(dp, 0) * MMHG_PA / rho); }   // sqrt(ΔP/ρ), m/s
 function qDeK(k, dp, rho){ return k * uDe(dp, rho) * 60000; }                  // L/min
 
+/* r62: ΔP da vazão = pressão no trecho largo − pressão no estreito */
+function ventDp(p1, p2){ return venturi.p1Estreito ? p2 - p1 : p1 - p2; }
 function ventVazao(p1, p2){
-  const dp = p1 - p2;
+  const dp = ventDp(p1, p2);
   if(!(dp > 0)) return 0;
   const rho = densidadeCO2(p1);
   const q = qDeK(ventFuncK()(uDe(dp, rho)), dp, rho);
@@ -2280,6 +2308,27 @@ function ventQTeorica(dp, rho){
 }
 function ventCd(pt){ const qt = ventQTeorica(pt.dp, pt.rho); return Number.isFinite(qt) ? pt.real / qt : NaN; }
 
+/* r62: correção de Bernoulli — ½·ρ·(Q/A)² na tomada de cada sensor, em mmHg */
+const bern = { c1: 0, c2: 0, ativo: false, q: NaN };
+function bernCalcular(qLmin, pRef){
+  const dL = venturi.d1/1000, dE = venturi.d2/1000;
+  const ok = venturi.corrigirP && dL > 0 && dE > 0 && dE < dL && Number.isFinite(qLmin) && qLmin > 0;
+  bern.ativo = !!venturi.corrigirP; bern.q = qLmin;
+  if(!ok){ bern.c1 = bern.c2 = 0; return; }
+  const q = qLmin / 60000, rho = densidadeCO2(Number.isFinite(pRef) ? pRef : 0);
+  const dyn = d => 0.5 * rho * Math.pow(q / (Math.PI * d*d / 4), 2) / MMHG_PA;
+  const cE = dyn(dE), cL = dyn(dL);
+  bern.c1 = venturi.p1Estreito ? cE : cL;
+  bern.c2 = venturi.p1Estreito ? cL : cE;
+}
+function bernInfo(){
+  const el = document.getElementById('ventCorrInfo'); if(!el) return;
+  if(!venturi.corrigirP){ el.textContent = 'desligada'; return; }
+  if(!(bern.q > 0)){ el.textContent = 'sem vazão: correção 0'; return; }
+  const f = v => v.toFixed(2).replace('.', ',');
+  el.textContent = 'agora: Q ' + bern.q.toFixed(1).replace('.', ',') + ' L/min · P1 +' + f(bern.c1) + ' · P2 +' + f(bern.c2) + ' mmHg';
+}
+setInterval(bernInfo, 500);
 function vazaoParaMostrar(p1, p2, vazaoFw){
   ventUltimoP1 = p1; ventUltimoP2 = p2;
   if(venturi.fonte !== 'venturi'){ gaugeVazao.rotuloNaN = 'SEM LEITURA'; return vazaoFw; }
@@ -2318,7 +2367,7 @@ function ventAnalisarIPP3(n){
 function ventAmostra(p1, p2){
   if(!ventCal) return;
   if(!Number.isFinite(p1) || !Number.isFinite(p2)){ ventCal.falha = 'sem leitura de P1 ou P2 durante a medição'; return; }
-  ventCal.dp.push(p1 - p2);
+  ventCal.dp.push(ventDp(p1, p2));
   ventCal.rho.push(densidadeCO2(p1));
 }
 
@@ -2524,7 +2573,7 @@ function ventDesenharGrafico(cursorX){
   // ---- escala automática ----
   const qMaxDados = Math.max(0, ...todos.map(p=>p.real), ...pts.map(p=>p.real));
   const qTopo = Math.max(50, qMaxDados * 1.1);   // cada curva aparece pelo menos até esta vazão
-  const dpVivo = ventAoVivoOk() ? (ventUltimoP1 - ventUltimoP2) * rhoRef / densidadeCO2(ventUltimoP1) : 0;
+  const dpVivo = ventAoVivoOk() ? ventDp(ventUltimoP1, ventUltimoP2) * rhoRef / densidadeCO2(ventUltimoP1) : 0;
   const dpMaxDados = Math.max(0, ...todos.map(p => p.dp * rhoRef / p.rho), ...pts.map(p => p.dp * rhoRef / p.rho), dpVivo);
   const dpTopo = (fn) => {           // ΔP em que a curva chega ao topo da escala (bisseção)
     let a = 0, b = GRAF_DP_LIMITE;
@@ -2594,7 +2643,7 @@ function ventDesenharGrafico(cursorX){
   // ponto de operação ao vivo
   if(ventAoVivoOk() && fK && venturi.fonte === 'venturi'){
     const rhoV = densidadeCO2(ventUltimoP1);
-    const dReal = ventUltimoP1 - ventUltimoP2, d = dReal * rhoRef / rhoV;
+    const dReal = ventDp(ventUltimoP1, ventUltimoP2), d = dReal * rhoRef / rhoV;
     if(d > 0 && d <= xMax){
       const q = qDeK(fK(uDe(dReal, rhoV)), dReal, rhoV);
       if(q <= yMax){
@@ -2643,7 +2692,7 @@ function ventRenderTudo(){ ventRenderTabela(); ventRenderAnalise(); ventDesenhar
 /* ---- dP e densidade ao vivo + ponto no gráfico (5 Hz) ---- */
 setInterval(()=>{
   const ok = ventAoVivoOk();
-  document.getElementById('ventDp').textContent  = ok ? (ventUltimoP1 - ventUltimoP2).toFixed(2) : '--.--';
+  document.getElementById('ventDp').textContent  = ok ? ventDp(ventUltimoP1, ventUltimoP2).toFixed(2) : '--.--';
   document.getElementById('ventRho').textContent = ok ? densidadeCO2(ventUltimoP1).toFixed(3) : '--.---';
   if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok || !calG2Aplicado(); });
   if(document.getElementById('ventTip').style.display !== 'block') ventDesenharGrafico();
@@ -2664,6 +2713,9 @@ function ventValidar(obj){
   const v = { fonte: obj.fonte === 'firmware' ? 'firmware' : 'venturi',
               metodo: obj.metodo === 'ipp3' ? 'ipp3' : 'completo',
               d1: Number(obj.d1) || 0, d2: Number(obj.d2) || 0, pontos: {}, data: obj.data || null,
+              // r62: sem o campo = gravado antes do r62 (convenção antiga: ΔP = P1 − P2)
+              p1Estreito: obj.p1Estreito === undefined ? null : !!obj.p1Estreito,
+              corrigirP: obj.corrigirP === undefined ? true : !!obj.corrigirP,
               ipp3: { n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null } };
   VENT_PONTOS.forEach(n => { const p = ventValidarPonto(obj.pontos[n]); if(p) v.pontos[n] = p; });
   const ip = obj.ipp3;
@@ -2676,6 +2728,11 @@ function ventValidar(obj){
       v.ipp3.data = ip.data || null;
       ps.forEach(n => { const p = ventValidarPonto(ip.cal && ip.cal[n]); if(p) v.ipp3.cal[n] = p; });
     }
+  }
+  if(v.p1Estreito === null){
+    const temPontos = Object.keys(v.pontos).length > 0 || Object.keys(v.ipp3.cal).length > 0;
+    v.p1Estreito = !temPontos;                      // mantém a convenção de uma calibração antiga
+    if(v.d1 === 10 && v.d2 === 3){ v.d1 = 6; v.d2 = 4.6; }   // padrões antigos -> geometria do manifold
   }
   return v;
 }
@@ -2738,7 +2795,21 @@ document.getElementById('ventIppUsar').onclick = ()=> ventUsarIPP3();
     ventSalvar(); ventRenderTabela(); ventDesenharGrafico();
   };
 });
+document.getElementById('ventP1Pos').onchange = (ev)=>{
+  const novo = ev.target.value === 'estreito';
+  if(novo === venturi.p1Estreito) return;
+  const tem = ventPontosAtivos().length > 0 || Object.keys(venturi.pontos).length > 0;
+  if(tem && !confirm('Trocar a posição das tomadas inverte o sinal do ΔP: a calibração da vazão atual (pontos medidos) será apagada. Continuar?')){
+    ev.target.value = venturi.p1Estreito ? 'estreito' : 'largo'; return;
+  }
+  venturi.p1Estreito = novo;
+  if(tem){ venturi.pontos = {}; venturi.ipp3.cal = {}; venturi.ipp3.erroMax = null; venturi.ipp3.validado = false; venturi.data = null; ventInvalidarK(); }
+  ventSalvar(); ventRenderTudo();
+};
+document.getElementById('ventCorrigir').onchange = (ev)=>{ venturi.corrigirP = ev.target.checked; ventSalvar(); };
 function ventAplicarCampos(){
+  document.getElementById('ventP1Pos').value = venturi.p1Estreito ? 'estreito' : 'largo';
+  document.getElementById('ventCorrigir').checked = !!venturi.corrigirP;
   document.getElementById('ventFonte').value = venturi.fonte;
   document.getElementById('ventMetodo').value = venturi.metodo;
   document.getElementById('ventIppN').value = String(venturi.ipp3.n || 3);
@@ -4350,7 +4421,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r61 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r62 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5003,7 +5074,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r61]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r62]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5109,7 +5180,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r61'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r62'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
@@ -5135,8 +5206,10 @@ function relGerar(){
   const vp = ventPontosAtivos();
   sec.push(`<h2>Vazão — método no manômetro: ${vv.metodo === 'valvula' ? 'Válvula (estimada)' : 'Venturi'}</h2>`);
   sec.push(`<h3>Venturi</h3><table class="kv">${[
-    ['Fonte', venturi.fonte === 'venturi' ? 'Venturi (P1 − P2)' : 'firmware'], ['Método', venturi.metodo === 'ipp3' ? 'IPP3 · ' + venturi.ipp3.pontos.join(', ') + ' L/min · erro máx ' + F(venturi.ipp3.erroMax, 1) + ' % · ' + (venturi.ipp3.validado ? 'validado' : 'não validado') : 'completo (6 pontos)'],
-    ['D1 / D2', F(venturi.d1, 2) + ' / ' + F(venturi.d2, 2) + ' mm'], ['Calibrado', ventCalibrado() ? 'sim' : 'não']
+    ['Fonte', venturi.fonte === 'venturi' ? 'Venturi (' + (venturi.p1Estreito ? 'P2 − P1' : 'P1 − P2') + ')' : 'firmware'],
+    ['Tomadas', 'P1 no trecho ' + (venturi.p1Estreito ? 'estreito' : 'largo') + ', P2 no ' + (venturi.p1Estreito ? 'largo' : 'estreito')],
+    ['Correção de Bernoulli nas pressões', venturi.corrigirP ? 'ligada (P + ½·ρ·(Q/A)²)' : 'desligada'], ['Método', venturi.metodo === 'ipp3' ? 'IPP3 · ' + venturi.ipp3.pontos.join(', ') + ' L/min · erro máx ' + F(venturi.ipp3.erroMax, 1) + ' % · ' + (venturi.ipp3.validado ? 'validado' : 'não validado') : 'completo (6 pontos)'],
+    ['Diâmetros internos (largo / estreito)', F(venturi.d1, 2) + ' / ' + F(venturi.d2, 2) + ' mm'], ['Calibrado', ventCalibrado() ? 'sim' : 'não']
   ].map(([k, v]) => linha(k, v)).join('')}</table>` + (vp.length ? tab(['Vazão real (L/min)', 'ΔP médio (mmHg)', 'K', 'Cd', 'G2 na coleta'], vp.map(p => [F(p.real), F(p.dp, 3), F(p.k, 4), F(ventCd(p), 3), F(p.g2, 5)])) : ''));
   const p = vv.par, cv = vv.curva;
   sec.push(`<h3>Válvula (estimada)</h3><table class="kv">${[
