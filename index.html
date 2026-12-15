@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r62
+  Rev: r63
   Changelog:
+    r63 - Calibração da vazão não exige mais a equalização P1/P2 (etapa 2 das
+          pressões): se ela não foi feita, a medição segue com um aviso (os
+          sensores de fábrica já concordam sem vazão; a equalização continua
+          disponível e recomendada para vazões baixas).
     r62 - Venturi: posição das tomadas configurável (padrão: P1 no trecho
           ESTREITO, P2 no LARGO; ΔP da vazão = P2 − P1). Diâmetros internos
           padrão 6 mm (largo) e 4,6 mm (estreito), usados também na correção.
@@ -858,7 +862,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r62 · firmware: G491 r36 · G431 r35 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r63 · firmware: G491 r36 · G431 r35 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -2381,10 +2385,10 @@ function ventIniciarCalibracao(n){
   const real = parseFloat(String(inp.value).replace(',', '.'));
   if(!(real > 0)){ ventMsg('Digite a vazão real medida no ponto de ' + n + ' L/min.', 'erro'); inp.focus(); return; }
   if(!ventAoVivoOk() || ventCal){ ventMsg('Precisa estar Ao vivo, com P1 e P2 lendo, para calibrar.', 'erro'); return; }
-  if(!calG2Aplicado()){ ventMsg('Antes da vazão, faça a etapa 2 da calibração das pressões (Equalizar P1 e P2).', 'erro'); return; }
+  const semG2 = !calG2Aplicado();   // r63: só aviso
   const metodo = venturi.metodo;
   ventCal = { n, real, ini: performance.now(), dp: [], rho: [], falha: null };
-  ventMsg('Medindo o ponto de ' + n + ' L/min... mantenha a vazão estável.', '');
+  ventMsg('Medindo o ponto de ' + n + ' L/min... mantenha a vazão estável.' + (semG2 ? ' (Sem equalização P1/P2: confira antes que P1 = P2 sem vazão.)' : ''), semG2 ? 'aviso' : '');
   ventRenderTabela();
   const timer = setInterval(()=>{
     const dec = performance.now() - ventCal.ini;
@@ -2694,7 +2698,7 @@ setInterval(()=>{
   const ok = ventAoVivoOk();
   document.getElementById('ventDp').textContent  = ok ? ventDp(ventUltimoP1, ventUltimoP2).toFixed(2) : '--.--';
   document.getElementById('ventRho').textContent = ok ? densidadeCO2(ventUltimoP1).toFixed(3) : '--.---';
-  if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok || !calG2Aplicado(); });
+  if(!ventCal) ventNominais().forEach(n => { const b = document.getElementById('ventBtn' + n); if(b) b.disabled = !ok; });   // r63: equalização não é mais exigida
   if(document.getElementById('ventTip').style.display !== 'block') ventDesenharGrafico();
 }, 200);
 
@@ -4421,7 +4425,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r62 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r63 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5074,7 +5078,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r62]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r63]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5180,7 +5184,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r62'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r63'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
