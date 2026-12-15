@@ -1,8 +1,18 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r65
+  Rev: r66
   Changelog:
+    r66 - Pressão do PACIENTE só ESTÁTICA (medida nas pausas do fluxo, como os
+          insufladores comerciais fazem). Pausa = |P1 − P2| < limiar (sem vazão
+          no sinterizado) e P2 estável, no sinal cru (sem filtro). Descarta o
+          começo da pausa (transiente) e faz a média do resto. O manômetro
+          "PACIENTE" retém o último valor e mostra a idade da
+          leitura; sem pausa por mais que a idade máxima, fica "SEM PAUSA".
+          Alarme de sobrepressão pela estática. Correção dinâmica (Bernoulli
+          do r65) desligada por padrão e fora do manômetro. Cartão novo
+          "Pressão estática (pausas)" com limiares e estatística das pausas
+          (duração e período). CSV: em_pausa;P_estatica_mmHg;idade_estatica_ms.
     r65 - Pressão do PACIENTE pela saída (Bernoulli entre a tomada do P2 e a
           ponta da mangueira, gás incompressível, sem perdas, sem altura):
               P_paciente = P2 − ½·ρ·Q²·(1/A_ponta² − 1/A_P2²)
@@ -771,6 +781,8 @@
   #vistaPainel[hidden], .cal-vista[hidden]{ display:none !important; }
   .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
   .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
+  .est-info{ position:absolute; top:2%; left:0; text-align:left; background:rgba(10,27,34,0.75); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:3px 9px; font-size:12px; color:#8FA9B3; pointer-events:none; }
+  .est-info.velha{ color:#E7B93C; }
   .aviso-p1{ position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:50; max-width:90vw; box-shadow:0 4px 14px rgba(0,0,0,.4); background:#E7B93C; color:#0A1B22; font-weight:700; padding:6px 10px; border-radius:8px; margin:4px 0; font-size:13px; }
   .vz-alarme{ background:#B3261E; color:#FFF; font-weight:700; padding:8px 14px; border-radius:8px; margin:0 0 10px; font-size:14px; }
   .modo-leitura.alerta{ color:#E7B93C; font-weight:600; }
@@ -886,7 +898,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r65 · firmware: G491 r37 · G431 r35 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r66 · firmware: G491 r37 · G431 r35 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -947,7 +959,7 @@
   <div class="gauges">
     <div class="aviso-p1" id="avisoP1" hidden></div>
 <div class="gauge-card" id="cardP1"><canvas id="gaugeP1" width="720" height="720"></canvas><div class="temp-sens velho" id="tempP1" title="Temperatura do sensor P1 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
-    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="temp-sens velho" id="tempP2" title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
+    <div class="gauge-card" id="cardP2"><canvas id="gaugeP2" width="720" height="720"></canvas><div class="est-info" id="estInfo">aguardando pausa</div><div class="temp-sens velho" id="tempP2" title="Temperatura do sensor P2 (SP160)"><svg class="termo-peq" viewBox="0 0 16 16" aria-hidden="true"><rect x="6" y="1.5" width="4" height="9" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="12" r="2.8" fill="currentColor"/><rect x="7.3" y="5" width="1.4" height="6" fill="currentColor"/></svg><svg class="termo-grande" viewBox="0 0 16 24" aria-hidden="true"><rect x="5" y="1.5" width="6" height="14" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="8" cy="18.5" r="4.2" fill="currentColor"/><rect x="7" y="6" width="2" height="11" rx="1" fill="currentColor"/><path d="M12.5 5 h2 M12.5 8 h2 M12.5 11 h2" stroke="currentColor" stroke-width="1.2" stroke-linecap="round"/></svg><b>--</b> °C</div></div>
     <button class="tela-cheia-sair" id="telaCheiaSair" title="Voltar (Esc)"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M6 2 V6 H2 M10 2 V6 H14 M6 14 V10 H2 M10 14 V10 H14" stroke="currentColor" stroke-width="1.8" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>Voltar</button>
     <div class="gauge-card" id="cardVazao"><canvas id="gaugeVazao" width="720" height="720"></canvas><div class="vm-met" id="vmMet">VENTURI</div></div>
   </div>
@@ -1107,6 +1119,27 @@
         Amostragem de 100 Hz da placa: o gráfico vai até 50 Hz, que é também a banda do SP160 no modo usado.
         A tendência de cada segmento (reta: média e rampa lenta) é retirada, então só aparece o que oscila; rampas de enchimento não viram energia falsa em baixa frequência. Para o espectro valer, a placa precisa estar com o G491 r31 / G431 r30 (100 Hz em cadência fixa).
       </div>
+    </details>
+  </div>
+  <div class="vent-card est-card">
+    <details id="estDetails">
+      <summary>
+        <span style="display:flex; align-items:center; gap:10px;">
+          <svg class="seta" viewBox="0 0 10 10" aria-hidden="true"><path d="M3 1 L8 5 L3 9 Z" fill="#F5F5F0"/></svg>
+          Pressão estática (pausas do fluxo)
+        </span>
+        <span class="vent-estado" id="estResumo">--</span>
+      </summary>
+      <div class="vent-linha">
+        <label>|P1 − P2| abaixo de <input id="estLimDp" type="number" step="0.05" min="0.05"> mmHg</label>
+        <label>P2 estável dentro de <input id="estLimEst" type="number" step="0.05" min="0.05"> mmHg</label>
+        <label>Descartar início <input id="estDesc" type="number" step="10" min="0"> ms</label>
+        <label>Mínimo <input id="estMin" type="number" step="1" min="1"> amostras</label>
+        <label>Idade máxima <input id="estIdade" type="number" step="0.5" min="0.5"> s</label>
+        <button class="vent-btn sec" id="estPadrao">Padrões</button>
+      </div>
+      <div class="vent-linha"><span class="vent-corr" id="estStats">--</span></div>
+      <div class="vent-nota">Sem vazão no sinterizado, P1 = P2 = pressão do paciente: não depende de diâmetros, densidade nem calibração da vazão. A detecção usa o sinal cru (sem o filtro de exibição). Durante a pausa o manômetro acompanha a média; entre pausas ele retém o último valor. O alarme de sobrepressão usa a estática.</div>
     </details>
   </div>
   <div class="vent-card">
@@ -1289,7 +1322,7 @@ const GAUGE_CONFIGS = {
     zones:[[0,30,'var(--green)'],[30,60,'var(--yellow)'],[60,100,'var(--red)']]
   },
   p2: {
-    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'P2 · PACIENTE',
+    min:0, max:100, majorStep:10, minorStep:0.5, unit:'mmHg', label:'PACIENTE',
     zones:[[0,30,'var(--green)'],[30,60,'var(--yellow)'],[60,100,'var(--red)']]
   },
   vazao: {
@@ -1877,7 +1910,8 @@ function filtGravarLinha(t, p1, p2, dp, f1, f2, fdp){
     filtNum(calUltimo.r1,2), filtNum(calUltimo.r2,2),
     filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t1 : NaN, 2), filtNum(performance.now() - tempSens.t < 5000 ? tempSens.t2 : NaN, 2),
     filtNum(vvVenQ, 2), filtNum(vvValQ, 2), filtNum(vv.cmd, 1), filtNum(vvTemCorrente() ? vv.imed : NaN, 1), vv.metodo + (vv.fonte === 'sim' && vvTemCorrente() ? '_simulador' : ''),
-    filtNum(f1 + bern.c1, 3), filtNum(f2 + bern.c2, 3), filtNum(bern.c1, 3), filtNum(bern.c2, 3)   // r62
+    filtNum(f1 + bern.c1, 3), filtNum(f2 + bern.c2, 3), filtNum(bern.c1, 3), filtNum(bern.c2, 3),   // r62
+    est.emPausa ? 1 : 0, filtNum(est.valor, 3), filtNum(estIdadeMs(), 0)   // r66
   ].join(';'));
   gravChecar();
 }
@@ -1892,9 +1926,10 @@ function gravSalvar(g, parte){
   const cab = [
     `# Painel Serial - gravação de ${g.inicio.toLocaleString('pt-BR')} · parte ${parte} de até ${GRAV_PARTES} (sessão iniciada em ${gravSessao ? gravSessao.inicio.toLocaleString('pt-BR') : g.inicio.toLocaleString('pt-BR')})`,
     `# Filtros: ` + ['p1','p2','dp'].map(s => FILT_SINAIS[s] + '=' + JSON.stringify(filtros[s].cfg)).join(' | '),
+    `# Estática (r66): |P1−P2| < ${estCfg.limDp} mmHg, estável ${estCfg.limEst} mmHg, descarte ${estCfg.descMs} ms, mínimo ${estCfg.minAm} amostras, idade máxima ${estCfg.idadeS} s · pausas ${est.nPausas}, duração média ${Number.isFinite(est.durMedia) ? est.durMedia.toFixed(0) : '--'} ms, período médio ${Number.isFinite(est.periodo) ? est.periodo.toFixed(0) : '--'} ms`,
     `# Vazão (r65): ΔP = ${venturi.p1Estreito ? 'P2 − P1' : 'P1 − P2'} · pressão do paciente pela saída ${venturi.corrigirP ? 'LIGADA: tomada do P2 ' + venturi.dP2 + ' mm, ponta ' + venturi.dSai + ' mm (P2_corrigido = P2 filtrado + corr_P2 = paciente)' : 'desligada'}`,
     `# Calibração: G1=${cal.g1.toFixed(5)} G2=${cal.g2.toFixed(5)} zero fino P1=${calSessao.zero ? calSessao.zero.z1.toFixed(3) : 0} P2=${calSessao.zero ? calSessao.zero.z2.toFixed(3) : 0} · colunas *_bruto = calibrado sem filtro; *_sem_calibracao = como chegou da placa; T_* = temperatura do SP160 (°C)`,
-    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao;P1_corrigido;P2_paciente;corr_P1;corr_P2'
+    'tempo_ms;P1_bruto_mmHg;P2_bruto_mmHg;dP_bruto_mmHg;P1_filtrado;P2_filtrado;dP_filtrado;vazao_mostrada_Lmin;pressostato_entrada;pressostato_saida;estado_P1;estado_P2;P1_sem_calibracao;P2_sem_calibracao;T_P1_C;T_P2_C;vazao_venturi_Lmin;vazao_valvula_Lmin;I_valvula_pedida_mA;I_valvula_medida_mA;metodo_vazao;P1_corrigido;P2_paciente;corr_P1;corr_P2;em_pausa;P_estatica_mmHg;idade_estatica_ms'
   ];
   const blob = new Blob(['﻿' + cab.concat(g.linhas).join('\r\n')], { type:'text/csv;charset=utf-8' });
   const d = g.inicio, z = n => String(n).padStart(2,'0');
@@ -2111,6 +2146,74 @@ function pressaoParaMostrar(v){
   return d <= LIMITE_ZERO_MMHG + 1e-6 ? 0 : d;
 }
 
+/* ============ r66: pressão estática nas pausas do fluxo ============ */
+const EST_PADRAO = { limDp:0.3, limEst:0.5, descMs:60, minAm:5, idadeS:3 };
+let estCfg = Object.assign({}, EST_PADRAO);
+try{ const o = JSON.parse(localStorage.getItem('estCfg') || 'null'); if(o) for(const k in EST_PADRAO) if(Number(o[k]) > 0 || (k === 'descMs' && Number(o[k]) === 0)) estCfg[k] = Number(o[k]); }catch(e){}
+function estSalvar(){ try{ localStorage.setItem('estCfg', JSON.stringify(estCfg)); }catch(e){} }
+const est = {
+  emPausa:false, inicio:0, soma:0, n:0, min:Infinity, max:-Infinity,
+  valor:NaN, tValor:0,                 // última estática e quando foi atualizada
+  nPausas:0, ultDur:NaN, iniAnterior:NaN, periodo:NaN, durMedia:NaN, durs:[], pers:[]
+};
+function estMediana(a){ if(!a.length) return NaN; const o = a.slice().sort((x,y)=>x-y), m = o.length >> 1; return o.length % 2 ? o[m] : (o[m-1] + o[m]) / 2; }
+function estFecharPausa(t){
+  if(est.emPausa && est.n >= estCfg.minAm){
+    est.nPausas++;
+    est.ultDur = t - est.inicio;
+    est.durs.push(est.ultDur); if(est.durs.length > 10) est.durs.shift();
+    if(Number.isFinite(est.iniAnterior)){ est.pers.push(est.inicio - est.iniAnterior); if(est.pers.length > 10) est.pers.shift(); }
+    est.iniAnterior = est.inicio;
+    est.durMedia = estMediana(est.durs); est.periodo = estMediana(est.pers);   // mediana das últimas 10
+  }
+  est.emPausa = false; est.soma = 0; est.n = 0; est.min = Infinity; est.max = -Infinity;
+}
+function estAmostra(p1, p2, e1, e2){
+  const t = performance.now();
+  const ok = e1 === 'ok' && e2 === 'ok' && Number.isFinite(p1) && Number.isFinite(p2);
+  const parado = ok && Math.abs(p1 - p2) < estCfg.limDp;
+  if(!parado){ estFecharPausa(t); return; }
+  if(!est.emPausa){ est.emPausa = true; est.inicio = t; }
+  if(t - est.inicio < estCfg.descMs) return;          // transiente do começo da pausa
+  const pm = (p1 + p2) / 2;
+  const mn = Math.min(est.min, pm), mx = Math.max(est.max, pm);
+  if(mx - mn > estCfg.limEst){                         // P2 andando: recomeça a média
+    est.soma = 0; est.n = 0; est.min = pm; est.max = pm;
+  } else { est.min = mn; est.max = mx; }
+  est.soma += pm; est.n++;
+  if(est.n >= estCfg.minAm){ est.valor = est.soma / est.n; est.tValor = t; }
+}
+function estIdadeMs(){ return Number.isFinite(est.valor) ? performance.now() - est.tValor : NaN; }
+function estVelha(){ const i = estIdadeMs(); return !(i <= estCfg.idadeS * 1000); }
+function estMostrar(){
+  const el = document.getElementById('estInfo'); if(!el) return;
+  const f = (v, c=0) => Number.isFinite(v) ? v.toFixed(c).replace('.', ',') : '--';
+  const idade = estIdadeMs();
+  if(!Number.isFinite(est.valor)) el.textContent = 'aguardando pausa';
+  else if(est.emPausa && idade < 200) el.textContent = 'em pausa · medindo';
+  else el.textContent = 'estática há ' + f(idade/1000, 1) + ' s';
+  el.classList.toggle('velha', Number.isFinite(est.valor) && estVelha());
+  const st = document.getElementById('estStats');
+  if(st) st.textContent = 'pausas: ' + est.nPausas + ' · última ' + f(est.ultDur) + ' ms · duração (mediana) ' + f(est.durMedia) + ' ms · período (mediana) ' + f(est.periodo) + ' ms · última estática ' + f(est.valor, 2) + ' mmHg';
+  const r = document.getElementById('estResumo');
+  if(r) r.textContent = Number.isFinite(est.valor) ? (estVelha() ? 'sem pausa recente' : f(est.valor, 1) + ' mmHg') : 'aguardando';
+}
+setInterval(estMostrar, 200);
+function estAplicarCampos(){
+  const m = { estLimDp:'limDp', estLimEst:'limEst', estDesc:'descMs', estMin:'minAm', estIdade:'idadeS' };
+  for(const id in m){ const el = document.getElementById(id); if(el) el.value = estCfg[m[id]]; }
+}
+function estLigar(){
+  const m = { estLimDp:'limDp', estLimEst:'limEst', estDesc:'descMs', estMin:'minAm', estIdade:'idadeS' };
+  for(const id in m){
+    const el = document.getElementById(id); if(!el) continue;
+    el.oninput = ev => { const v = parseFloat(String(ev.target.value).replace(',', '.')); if(v > 0 || (m[id] === 'descMs' && v === 0)){ estCfg[m[id]] = m[id] === 'minAm' ? Math.round(v) : v; estSalvar(); } };
+  }
+  const b = document.getElementById('estPadrao'); if(b) b.onclick = () => { estCfg = Object.assign({}, EST_PADRAO); estSalvar(); estAplicarCampos(); };
+  estAplicarCampos();
+}
+estLigar();
+
 function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   // r41: calibração das pressões (coleta usa o bruto; o resto usa o corrigido)
   calQuadro(p1, p2, e1, e2);
@@ -2130,7 +2233,10 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   // r62: correção de Bernoulli com a vazão mostrada (0 se sem vazão ou sem calibração)
   bernCalcular(gaugeVazao.target, p1v);
   gaugeP1.target = pressaoParaMostrar(f1 + bern.c1);
-  gaugeP2.target = pressaoParaMostrar(f2 + bern.c2);
+  // r66: manômetro do paciente = pressão estática (pausas do fluxo), no sinal cru
+  estAmostra(p1, p2, e1, e2);
+  if(Number.isFinite(est.valor) && !estVelha()){ gaugeP2.target = pressaoParaMostrar(est.valor); }
+  else { gaugeP2.target = NaN; gaugeP2.rotuloNaN = e2 !== 'ok' ? ROTULO_ESTADO[e2] : (Number.isFinite(est.valor) ? 'SEM PAUSA' : 'AGUARDANDO'); }
   if(vv.metodo === 'venturi' && venturi.fonte === 'venturi' && ventCalibrado()){
     if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
     else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
@@ -2148,7 +2254,7 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     gaugeVazao.target = NaN; gaugeVazao.rotuloNaN = zp.estado === 'zerando' ? 'ZERANDO' : 'ZERO OK';
   }
   ventAmostra(p1, p2);
-  avaliarAlarme(p1, p2 + bern.c2);   // r65: alarme do paciente com a pressão na ponta
+  avaliarAlarme(p1, est.valor);   // r66: alarme do paciente pela estática (última medida)
 }
 
 /* ============ Cartão central de zeragem ============
@@ -2247,7 +2353,7 @@ const VENT_STORAGE     = 'painelSerial.venturi.v1';
 const IPP3_PADRAO      = { 2:[5,45], 3:[5,15,45], 4:[5,10,20,45], 5:[5,10,15,30,45] };
 
 let venturi = {
-  fonte:'venturi', metodo:'completo', d1:6, d2:4.6, p1Estreito:false, corrigirP:true, corrigirR65:true, dP2:6, dSai:3, pontos:{}, data:null,
+  fonte:'venturi', metodo:'completo', d1:6, d2:4.6, p1Estreito:false, corrigirP:false, corrigirR66:true, dP2:6, dSai:3, pontos:{}, data:null,
   ipp3:{ n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null }
 };
 let ventCal = null;          // calibração em andamento: {n, real, ini, dp:[], rho:[], falha}
@@ -2748,7 +2854,8 @@ function ventValidar(obj){
               p1Estreito: obj.p1Estreito === undefined ? null : !!obj.p1Estreito,
               // r64: desligada por padrão; quem vinha do r62/r63 (ligada por padrão) volta a desligada
               // r65: correção nova (pressão do paciente pela saída), ligada por padrão
-              corrigirP: obj.corrigirR65 ? !!obj.corrigirP : true, corrigirR65: true,
+              // r66: correção dinâmica desligada por padrão (manômetro usa a estática)
+              corrigirP: obj.corrigirR66 ? !!obj.corrigirP : false, corrigirR66: true,
               dP2: Number(obj.dP2) > 0 ? Number(obj.dP2) : 6, dSai: Number(obj.dSai) > 0 ? Number(obj.dSai) : 3,
               ipp3: { n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null } };
   VENT_PONTOS.forEach(n => { const p = ventValidarPonto(obj.pontos[n]); if(p) v.pontos[n] = p; });
@@ -4481,7 +4588,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r65 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r66 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5001,7 +5108,7 @@ let cmpPontos = [];
 try{ const a = JSON.parse(localStorage.getItem(CMP_CHAVE) || '[]'); if(Array.isArray(a)) cmpPontos = a; }catch(e){}
 function cmpSalvar(){ try{ localStorage.setItem(CMP_CHAVE, JSON.stringify(cmpPontos)); }catch(e){} }
 (function vzMontar(){
-  const vc = document.querySelector('.configs > .vent-card'); if(vc) document.getElementById('vzVen').appendChild(vc);
+  const vc = document.querySelector('.configs > .vent-card:not(.est-card)'); if(vc) document.getElementById('vzVen').appendChild(vc);
   const d = document.getElementById('ventDetails'); if(d) d.open = true;
 })();
 function vzIr(sub){
@@ -5134,7 +5241,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r65]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r66]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5240,12 +5347,12 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r65'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r66'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
   sec.push(`<h2>Leituras no momento do relatório</h2><table class="kv">${[
-    ['P1', (vivo ? F(gaugeP1.target, 1) : '--') + ' mmHg'], ['P2', (vivo ? F(gaugeP2.target, 1) : '--') + ' mmHg'],
+    ['P1', (vivo ? F(gaugeP1.target, 1) : '--') + ' mmHg'], ['Paciente (estática)', (vivo ? F(gaugeP2.target, 1) : '--') + ' mmHg · pausas ' + est.nPausas + ' · duração média ' + F(est.durMedia, 0) + ' ms · período ' + F(est.periodo, 0) + ' ms'],
     ['Temperatura SP160 P1 / P2', ag - tempSens.t < 5000 ? F(tempSens.t1) + ' / ' + F(tempSens.t2) + ' °C' : '--'],
     ['Vazão no manômetro', F(gaugeVazao.target, 1) + ' L/min (' + (vv.metodo === 'valvula' ? 'válvula estimada' : 'Venturi') + ')'],
     ['Vazão Venturi / válvula', F(vvVenQ, 1) + ' / ' + F(vvValQ, 1) + ' L/min' + (vv.fonte === 'sim' && vvTemCorrente() ? ' (válvula: simulador)' : '')]
