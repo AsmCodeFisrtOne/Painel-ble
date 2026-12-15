@@ -1,8 +1,19 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r74
+  Rev: r75
   Changelog:
+    r75 - Faixa de vazão desta giga: último ponto da calibração passa de 45 para
+          38 L/min (acima de ~38 o P1 chega ao teto do SP160, ~299 mmHg, com o
+          sinterizado do manifold atual). Pontos antigos de 45 L/min são
+          descartados ao carregar. FORA DA FAIXA: manômetro cinza, sem ponteiro
+          e sem valor, com "FORA DA FAIXA" escrito dentro:
+            - VAZÃO: Q > 38 L/min ou P1 >= 290 mmHg (sai com Q < 37 e P1 < 285);
+            - PACIENTE com fluxo: vazão fora da faixa ou Q acima de 1,1 × o maior
+              ponto da calibração da linha (curva extrapolada). Na pausa o
+              PACIENTE mostra sempre a estática.
+          Com o PACIENTE fora da faixa, o alarme usa o P2 cru (com fluxo o P2 é
+          maior ou igual à pressão do paciente: lado seguro).
     r74 - Sem o corte de 5 L/min na vazão (antes pulava de 5 para 0). Abaixo
           do menor ponto calibrado a vazão segue uma reta pela origem em ΔP
           (Q = Q_min · ΔP/ΔP_min), que é o comportamento do sinterizado
@@ -839,6 +850,7 @@
   .vol-visor .fundo{ position:absolute; right:0; top:0; color:rgba(231,185,60,0.08); pointer-events:none; }
   .vol-unid{ font-family:system-ui, sans-serif; font-size:clamp(10px, 4.5cqw, 13px); font-weight:800; color:#E7B93C; margin-left:5px; }
   #gaugeP2.fluxo{ filter:sepia(.55) saturate(1.4); }
+  #gaugeVazao.retido{ filter:grayscale(1) opacity(.65); transition:filter .3s; }
   #gaugeP2.retido{ filter:grayscale(1) opacity(.65); transition:filter .3s; }
   .aviso-p1{ position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:50; max-width:90vw; box-shadow:0 4px 14px rgba(0,0,0,.4); background:#E7B93C; color:#0A1B22; font-weight:700; padding:6px 10px; border-radius:8px; margin:4px 0; font-size:13px; }
   .vz-alarme{ background:#B3261E; color:#FFF; font-weight:700; padding:8px 14px; border-radius:8px; margin:0 0 10px; font-size:14px; }
@@ -955,7 +967,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r74 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r75 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -1500,7 +1512,8 @@ class Gauge{
     ctx.fillStyle = cssVar('--text-dim');
     ctx.fillText(statusLabel, cx, cy - S*0.20);
 
-    // ponteiro (para no fundo de escala se o valor passar do máximo)
+    // ponteiro (para no fundo de escala se o valor passar do máximo); r75: sem ponteiro fora da faixa
+    if(!this.foraFaixa){
     const ang = valueToAngleRad(value,cfg);
     const tipR = S*0.41, tailR = S*0.06, halfW = S*0.022;
     const perp = ang + Math.PI/2;
@@ -1512,6 +1525,7 @@ class Gauge{
     ctx.moveTo(tipX,tipY); ctx.lineTo(lx,ly); ctx.lineTo(rx,ry); ctx.closePath();
     ctx.fillStyle = cssVar('--needle'); ctx.fill();
     ctx.lineWidth = S*0.0045; ctx.strokeStyle = cssVar('--needle-edge'); ctx.stroke();
+    }
 
     // hub
     ctx.beginPath(); ctx.arc(cx,cy,S*0.028,0,7); ctx.fillStyle = cssVar('--hub-ring'); ctx.fill();
@@ -1523,12 +1537,18 @@ class Gauge{
     ctx.fillStyle = tickColor;
     roundRect(ctx, cx-chipW/2, chipY, chipW, chipH, S*0.012);
     ctx.fill();
-    const txt = semLeitura ? '--.-' : value.toFixed(1);
+    const txt = this.foraFaixa ? '' : semLeitura ? '--.-' : value.toFixed(1);
     ctx.font = `bold ${Math.round(S*(txt.length > 4 ? 0.05 : 0.06))}px DSEG7, monospace`;
     ctx.fillStyle = 'rgba(245,245,240,0.12)';
     ctx.fillText(txt.length > 4 ? '888.8' : '88.8', cx, chipY + chipH/2 + S*0.002);
     ctx.fillStyle = '#F5F5F0';
     ctx.fillText(txt, cx, chipY + chipH/2 + S*0.002);
+    if(this.foraFaixa){   // r75
+      ctx.font = `800 ${Math.round(S*0.075)}px system-ui, sans-serif`;
+      ctx.fillStyle = '#3A4A50';
+      ctx.fillText('FORA DA', cx, cy - S*0.045);
+      ctx.fillText('FAIXA', cx, cy + S*0.06);
+    }
   }
 }
 
@@ -1585,7 +1605,7 @@ function frame(ts){
       g.draw(g.display, g.rotuloNaN || 'SEM LEITURA', true);
     } else if (g.mode === 'live' && dadosFrescos){
       g.display += (g.target - g.display) * 0.25;   // suavização
-      g.draw(g.display, g.retido ? 'ÚLTIMA MEDIDA' : g.fluxo ? 'COM FLUXO' : 'AO VIVO');
+      g.draw(g.display, g.foraFaixa ? 'FORA DA FAIXA' : g.retido ? 'ÚLTIMA MEDIDA' : g.fluxo ? 'COM FLUXO' : 'AO VIVO');
     } else {
       // sem conexão ou sem dados: ponteiro volta a zero e o visor mostra "--.-"
       g.display += (g.cfg.min - g.display) * 0.15;
@@ -2280,7 +2300,8 @@ function estMostrar(){
   const idade = estIdadeMs();
   const modo = (typeof linView !== 'undefined') ? (linView.modoVis || linView.modo) : '--';   // r73: modo com histerese
   let cls = '', tit;
-  if(modo === 'estatica'){ cls = 'estatica'; tit = est.emPausa && idade < 200 ? 'Estática: em pausa, medindo' : 'Estática há ' + f(idade/1000, 1) + ' s'; }
+  if(typeof faixa !== 'undefined' && faixa.pac){ cls = 'retida'; tit = 'Fora da faixa: vazão acima do calibrado'; }   // r75
+  else if(modo === 'estatica'){ cls = 'estatica'; tit = est.emPausa && idade < 200 ? 'Estática: em pausa, medindo' : 'Estática há ' + f(idade/1000, 1) + ' s'; }
   else if(modo === 'fluxo'){ cls = 'fluxo'; tit = 'Com fluxo: P2 − erro da linha (curva calibrada)'; }
   else if(modo === 'retida'){ cls = 'retida'; tit = 'Último valor estático, há ' + f(idade/1000, 1) + ' s (sem calibração da linha)'; }
   else tit = Number.isFinite(est.valor) ? 'Sem leitura' : 'Aguardando pausa';
@@ -2373,6 +2394,7 @@ linAjustar(); linRender();
 
 /* ============ r71: volume de gás usado (integral da vazão mostrada) ============ */
 const vol = { litros:0, tAnt:0 };
+const faixa = { vaz:false, pac:false };   // r75
 try{ const v = Number(localStorage.getItem('volumeGasL')); if(v >= 0) vol.litros = v; }catch(e){}
 function volSalvar(){ try{ localStorage.setItem('volumeGasL', String(vol.litros)); }catch(e){} }
 function volAmostra(q){
@@ -2414,6 +2436,10 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   estAmostra(p1, p2, e1, e2);
   // r68: pausa -> estática; com fluxo e linha calibrada -> P2 − erro(Q); senão último estático em cinza (r67)
   const qAgora = gaugeVazao.target;
+  // r75: faixa da vazão (histerese)
+  { const teto = Number.isFinite(p1) && p1 >= P1_TETO_MMHG;
+    if(!faixa.vaz){ if(qAgora > VENT_Q_MAX || teto) faixa.vaz = true; }
+    else if(!(qAgora > VENT_Q_MAX - 1) && !(Number.isFinite(p1) && p1 >= P1_TETO_MMHG - 5)) faixa.vaz = false; }
   linAmostra(p2, qAgora);
   volAmostra(qAgora);   // r71
   linView.p2 = p2;
@@ -2432,6 +2458,11 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     const agoraT = performance.now(); linView.hist.push({ t:agoraT, v:valor, q:qAgora }); while(linView.hist.length && linView.hist[0].t < agoraT - 2000) linView.hist.shift(); }
   else if(Number.isFinite(est.valor)){ modo = estVelha() ? 'retida' : 'estatica'; valor = est.valor; }
   else { modo = '--'; }
+  // r75: PACIENTE com fluxo fora da faixa (vazão fora, ou além da calibração da linha)
+  { const qLin = lin.pontos.reduce((m, p) => Math.max(m, p.q), 0);
+    const alem = qLin > 0 && qAgora > qLin * (faixa.pac ? 1.05 : 1.10);
+    faixa.pac = modo === 'fluxo' && (faixa.vaz || alem);
+    if(faixa.pac){ linView.alarmeP = p2; } else linView.alarmeP = valor; }
   linView.modo = modo; linView.mostrado = valor;
   // r73: modo visual com histerese de tempo (cor e LED só mudam se o modo durar 0,6 s)
   { const t = performance.now();
@@ -2439,7 +2470,9 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     if(linView.modoVis === undefined || (t - linView.tCand >= 600 && linView.modoVis !== modo)) linView.modoVis = modo; }
   if(Number.isFinite(valor)){ gaugeP2.target = pressaoParaMostrar(valor); }
   else { gaugeP2.target = NaN; gaugeP2.rotuloNaN = e2 !== 'ok' ? ROTULO_ESTADO[e2] : 'AGUARDANDO'; }
-  gaugeP2.retido = linView.modoVis === 'retida'; gaugeP2.fluxo = linView.modoVis === 'fluxo';
+  gaugeP2.foraFaixa = faixa.pac; gaugeVazao.foraFaixa = faixa.vaz;   // r75
+  gaugeP2.retido = linView.modoVis === 'retida' || faixa.pac; gaugeP2.fluxo = linView.modoVis === 'fluxo' && !faixa.pac;
+  document.getElementById('gaugeVazao').classList.toggle('retido', faixa.vaz);
   document.getElementById('gaugeP2').classList.toggle('retido', gaugeP2.retido);
   document.getElementById('gaugeP2').classList.toggle('fluxo', gaugeP2.fluxo);
   if(vv.metodo === 'venturi' && venturi.fonte === 'venturi' && ventCalibrado()){
@@ -2459,7 +2492,7 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
     gaugeVazao.target = NaN; gaugeVazao.rotuloNaN = zp.estado === 'zerando' ? 'ZERANDO' : 'ZERO OK';
   }
   ventAmostra(p1, p2);
-  avaliarAlarme(p1, linView.mostrado);   // r68: alarme pelo valor mostrado (estática, ou estimada com fluxo)
+  avaliarAlarme(p1, linView.alarmeP);   // r68: alarme pelo valor mostrado (estática, ou estimada com fluxo)
 }
 
 /* ============ Cartão central de zeragem ============
@@ -2544,7 +2577,9 @@ setInterval(()=>{
    monotônica, Fritsch-Carlson) em função de sqrt(dP), que é proporcional
    à vazão. Fora da faixa calibrada o K fica constante no ponto da ponta.
    rho do CO2 pela pressão absoluta (P1 + atmosférica) a 22 °C, gás ideal. */
-const VENT_PONTOS      = [5, 10, 15, 20, 30, 45];   // L/min nominais (completo)
+const VENT_PONTOS      = [5, 10, 15, 20, 30, 38];   // L/min nominais (completo); r75: 45 -> 38 (teto do P1 nesta giga)
+const VENT_Q_MAX       = 38;                        // r75: acima disso a vazão fica FORA DA FAIXA
+const P1_TETO_MMHG     = 290;                       // r75: P1 perto do fundo de escala do SP160
 const VENT_JANELA_MS   = 3000;                      // média do dP na calibração
 const VENT_MIN_AMOSTRAS= 50;
 const VENT_CORTE_LMIN  = 5;                         // r74: só a linha de referência do gráfico (não corta mais)
@@ -2556,11 +2591,11 @@ const M_CO2            = 0.04401;                   // kg/mol
 const R_GAS            = 8.314462;
 const MMHG_PA          = 133.322;
 const VENT_STORAGE     = 'painelSerial.venturi.v1';
-const IPP3_PADRAO      = { 2:[5,45], 3:[5,15,45], 4:[5,10,20,45], 5:[5,10,15,30,45] };
+const IPP3_PADRAO      = { 2:[5,38], 3:[5,15,38], 4:[5,10,20,38], 5:[5,10,15,30,38] };
 
 let venturi = {
   fonte:'venturi', metodo:'completo', d1:6, d2:4.6, p1Estreito:false, corrigirP:false, corrigirR66:true, dP2:6, dSai:3, pontos:{}, data:null,
-  ipp3:{ n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null }
+  ipp3:{ n:3, pontos:[5,15,38], cal:{}, erroMax:null, validado:false, data:null }
 };
 let ventCal = null;          // calibração em andamento: {n, real, ini, dp:[], rho:[], falha}
 let ventUltimoP1 = NaN, ventUltimoP2 = NaN;
@@ -3070,7 +3105,7 @@ function ventValidar(obj){
               // r66: correção dinâmica desligada por padrão (manômetro usa a estática)
               corrigirP: obj.corrigirR66 ? !!obj.corrigirP : false, corrigirR66: true,
               dP2: Number(obj.dP2) > 0 ? Number(obj.dP2) : 6, dSai: Number(obj.dSai) > 0 ? Number(obj.dSai) : 3,
-              ipp3: { n:3, pontos:[5,15,45], cal:{}, erroMax:null, validado:false, data:null } };
+              ipp3: { n:3, pontos:[5,15,38], cal:{}, erroMax:null, validado:false, data:null } };
   VENT_PONTOS.forEach(n => { const p = ventValidarPonto(obj.pontos[n]); if(p) v.pontos[n] = p; });
   const ip = obj.ipp3;
   if(ip && Array.isArray(ip.pontos)){
@@ -4801,7 +4836,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r74 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r75 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5454,7 +5489,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r74]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r75]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5560,7 +5595,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r74'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r75'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
