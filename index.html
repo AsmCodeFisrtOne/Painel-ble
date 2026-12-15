@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r75
+  Rev: r76
   Changelog:
+    r76 - Calibração de vazão com a saída pela mangueira para a atmosfera:
+          pontos 5, 10, 15, 20, 25 e 30 L/min (era ... 30, 38). Com a perda da
+          linha somada ao ΔP do sinterizado, o P1 chega ao teto em ~32 L/min.
+          FORA DA FAIXA da vazão acima de 32 L/min (ou P1 >= 290 mmHg).
+          Pontos antigos de 38 L/min são descartados ao carregar; os de 5 a
+          30 continuam.
     r75 - Faixa de vazão desta giga: último ponto da calibração passa de 45 para
           38 L/min (acima de ~38 o P1 chega ao teto do SP160, ~299 mmHg, com o
           sinterizado do manifold atual). Pontos antigos de 45 L/min são
@@ -967,7 +973,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r75 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r76 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -2577,8 +2583,8 @@ setInterval(()=>{
    monotônica, Fritsch-Carlson) em função de sqrt(dP), que é proporcional
    à vazão. Fora da faixa calibrada o K fica constante no ponto da ponta.
    rho do CO2 pela pressão absoluta (P1 + atmosférica) a 22 °C, gás ideal. */
-const VENT_PONTOS      = [5, 10, 15, 20, 30, 38];   // L/min nominais (completo); r75: 45 -> 38 (teto do P1 nesta giga)
-const VENT_Q_MAX       = 38;                        // r75: acima disso a vazão fica FORA DA FAIXA
+const VENT_PONTOS      = [5, 10, 15, 20, 25, 30];   // r76   // L/min nominais (completo); r75: 45 -> 38 (teto do P1 nesta giga)
+const VENT_Q_MAX       = 32;   // r76                        // r75: acima disso a vazão fica FORA DA FAIXA
 const P1_TETO_MMHG     = 290;                       // r75: P1 perto do fundo de escala do SP160
 const VENT_JANELA_MS   = 3000;                      // média do dP na calibração
 const VENT_MIN_AMOSTRAS= 50;
@@ -2591,11 +2597,11 @@ const M_CO2            = 0.04401;                   // kg/mol
 const R_GAS            = 8.314462;
 const MMHG_PA          = 133.322;
 const VENT_STORAGE     = 'painelSerial.venturi.v1';
-const IPP3_PADRAO      = { 2:[5,38], 3:[5,15,38], 4:[5,10,20,38], 5:[5,10,15,30,38] };
+const IPP3_PADRAO      = { 2:[5,30], 3:[5,15,30], 4:[5,10,20,30], 5:[5,10,15,25,30] };
 
 let venturi = {
   fonte:'venturi', metodo:'completo', d1:6, d2:4.6, p1Estreito:false, corrigirP:false, corrigirR66:true, dP2:6, dSai:3, pontos:{}, data:null,
-  ipp3:{ n:3, pontos:[5,15,38], cal:{}, erroMax:null, validado:false, data:null }
+  ipp3:{ n:3, pontos:[5,15,30], cal:{}, erroMax:null, validado:false, data:null }
 };
 let ventCal = null;          // calibração em andamento: {n, real, ini, dp:[], rho:[], falha}
 let ventUltimoP1 = NaN, ventUltimoP2 = NaN;
@@ -3105,7 +3111,7 @@ function ventValidar(obj){
               // r66: correção dinâmica desligada por padrão (manômetro usa a estática)
               corrigirP: obj.corrigirR66 ? !!obj.corrigirP : false, corrigirR66: true,
               dP2: Number(obj.dP2) > 0 ? Number(obj.dP2) : 6, dSai: Number(obj.dSai) > 0 ? Number(obj.dSai) : 3,
-              ipp3: { n:3, pontos:[5,15,38], cal:{}, erroMax:null, validado:false, data:null } };
+              ipp3: { n:3, pontos:[5,15,30], cal:{}, erroMax:null, validado:false, data:null } };
   VENT_PONTOS.forEach(n => { const p = ventValidarPonto(obj.pontos[n]); if(p) v.pontos[n] = p; });
   const ip = obj.ipp3;
   if(ip && Array.isArray(ip.pontos)){
@@ -4836,7 +4842,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r75 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r76 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5489,7 +5495,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r75]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r76]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5595,7 +5601,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r75'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r76'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
