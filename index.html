@@ -1,8 +1,21 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r71
+  Rev: r74
   Changelog:
+    r74 - Sem o corte de 5 L/min na vazão (antes pulava de 5 para 0). Abaixo
+          do menor ponto calibrado a vazão segue uma reta pela origem em ΔP
+          (Q = Q_min · ΔP/ΔP_min), que é o comportamento do sinterizado
+          (escoamento quase laminar); a lei de raiz do Venturi exageraria o
+          ruído perto de zero. Zona morta só em ΔP < 0,15 mmHg (~0,05 L/min).
+    r73 - Cor do manômetro PACIENTE e LED sem piscar: a troca de cor (normal /
+          âmbar / cinza) só acontece depois que o novo modo se mantém por
+          0,6 s (o valor mostrado continua instantâneo). Com o comercial
+          pulsando, o modo alternava estática/fluxo a cada pulso.
+    r72 - Mostrador de volume cortado na coluna dos manômetros: cartão mais
+          baixo (~70 px), dígitos e título proporcionais à largura do cartão
+          (container query) e os três manômetros encolhem para caber o
+          cartão na altura da tela.
     r71 - Manômetro PACIENTE: o selo de texto virou um LED no canto oposto ao
           da temperatura (verde = estática medida na pausa, âmbar = com fluxo
           pela curva da linha, cinza = último valor retido, apagado = sem
@@ -597,7 +610,7 @@
     flex-direction:column; flex-wrap:nowrap; padding:0; margin:0; gap:12px;
     position:sticky; top:10px;
   }
-  .layout .gauge-card{ width:clamp(200px, min(24vw, calc((100vh - 120px) / 3)), 420px); }
+  .layout .gauge-card{ width:clamp(180px, min(24vw, calc((100vh - 250px) / 3)), 420px); }   /* r72: espaço para o volume */
   .configs{ display:flex; flex-direction:column; gap:20px; min-width:0; }
   .configs > .vent-card, .configs > .filt-card{ width:100%; max-width:none; margin:0; padding:0; }
   @media (max-width:1100px){
@@ -816,16 +829,15 @@
   .est-led.estatica{ background:#3FD26E; box-shadow:0 0 10px #3FD26E, inset 0 -2px 3px rgba(0,0,0,.3); }
   .est-led.fluxo{ background:#E7B93C; box-shadow:0 0 10px #E7B93C, inset 0 -2px 3px rgba(0,0,0,.3); }
   .est-led.retida{ background:#8FA9B3; }
-  .vol-card{ display:flex; flex-direction:column; align-items:center; gap:6px; background:#0A1B22; border:2px solid #1D6F8C; border-radius:14px; padding:10px 14px 12px; box-sizing:border-box; }
-  .layout .vol-card{ width:clamp(200px, min(24vw, calc((100vh - 120px) / 3)), 420px); }
-  .vol-topo{ display:flex; justify-content:space-between; align-items:center; width:100%; font-size:12px; font-weight:800; letter-spacing:.6px; color:#DCE8EC; }
-  .vol-zerar{ background:transparent; color:#DCE8EC; border:1px solid rgba(255,255,255,0.35); border-radius:8px; padding:3px 10px; font-size:11px; font-weight:700; cursor:pointer; display:flex; align-items:center; gap:5px; }
-  .vol-zerar svg{ width:12px; height:12px; }
-  .vol-visor{ position:relative; width:100%; background:#061014; border:1px solid rgba(255,255,255,0.12); border-radius:8px; padding:8px 10px; box-sizing:border-box; text-align:right; font-family:'DSEG7',monospace; font-weight:bold; font-size:clamp(26px, 2.6vw, 40px); color:#E7B93C; }
+  .vol-card{ container-type:inline-size; display:flex; flex-direction:column; gap:4px; background:#0A1B22; border:2px solid #1D6F8C; border-radius:12px; padding:6px 10px 8px; box-sizing:border-box; }
+  .layout .vol-card{ width:clamp(180px, min(24vw, calc((100vh - 250px) / 3)), 420px); }
+  .vol-topo{ display:flex; justify-content:space-between; align-items:center; gap:6px; width:100%; font-size:clamp(9px, 4.2cqw, 12px); font-weight:800; letter-spacing:.5px; color:#DCE8EC; white-space:nowrap; }
+  .vol-zerar{ background:transparent; color:#DCE8EC; border:1px solid rgba(255,255,255,0.35); border-radius:7px; padding:2px 8px; font-size:clamp(9px, 3.8cqw, 11px); font-weight:700; cursor:pointer; display:flex; align-items:center; gap:4px; flex:none; }
+  .vol-zerar svg{ width:11px; height:11px; }
+  .vol-visor{ display:flex; align-items:flex-end; justify-content:flex-end; width:100%; background:#061014; border:1px solid rgba(255,255,255,0.12); border-radius:7px; padding:4px 8px; box-sizing:border-box; font-family:'DSEG7',monospace; font-weight:bold; font-size:clamp(16px, 12cqw, 34px); line-height:1.1; color:#E7B93C; overflow:hidden; }
   .vol-dig{ position:relative; display:inline-block; }
   .vol-visor .fundo{ position:absolute; right:0; top:0; color:rgba(231,185,60,0.08); pointer-events:none; }
-  .vol-visor .un{ font-family:inherit; }
-  .vol-unid{ font-family:system-ui, sans-serif; font-size:13px; font-weight:800; color:#E7B93C; margin-left:6px; }
+  .vol-unid{ font-family:system-ui, sans-serif; font-size:clamp(10px, 4.5cqw, 13px); font-weight:800; color:#E7B93C; margin-left:5px; }
   #gaugeP2.fluxo{ filter:sepia(.55) saturate(1.4); }
   #gaugeP2.retido{ filter:grayscale(1) opacity(.65); transition:filter .3s; }
   .aviso-p1{ position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:50; max-width:90vw; box-shadow:0 4px 14px rgba(0,0,0,.4); background:#E7B93C; color:#0A1B22; font-weight:700; padding:6px 10px; border-radius:8px; margin:4px 0; font-size:13px; }
@@ -943,7 +955,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r71 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r74 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -2266,7 +2278,7 @@ function estMostrar(){
   const el = document.getElementById('estInfo'); if(!el) return;
   const f = (v, c=0) => Number.isFinite(v) ? v.toFixed(c).replace('.', ',') : '--';
   const idade = estIdadeMs();
-  const modo = (typeof linView !== 'undefined') ? linView.modo : '--';
+  const modo = (typeof linView !== 'undefined') ? (linView.modoVis || linView.modo) : '--';   // r73: modo com histerese
   let cls = '', tit;
   if(modo === 'estatica'){ cls = 'estatica'; tit = est.emPausa && idade < 200 ? 'Estática: em pausa, medindo' : 'Estática há ' + f(idade/1000, 1) + ' s'; }
   else if(modo === 'fluxo'){ cls = 'fluxo'; tit = 'Com fluxo: P2 − erro da linha (curva calibrada)'; }
@@ -2421,9 +2433,13 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   else if(Number.isFinite(est.valor)){ modo = estVelha() ? 'retida' : 'estatica'; valor = est.valor; }
   else { modo = '--'; }
   linView.modo = modo; linView.mostrado = valor;
+  // r73: modo visual com histerese de tempo (cor e LED só mudam se o modo durar 0,6 s)
+  { const t = performance.now();
+    if(modo !== linView.modoCand){ linView.modoCand = modo; linView.tCand = t; }
+    if(linView.modoVis === undefined || (t - linView.tCand >= 600 && linView.modoVis !== modo)) linView.modoVis = modo; }
   if(Number.isFinite(valor)){ gaugeP2.target = pressaoParaMostrar(valor); }
   else { gaugeP2.target = NaN; gaugeP2.rotuloNaN = e2 !== 'ok' ? ROTULO_ESTADO[e2] : 'AGUARDANDO'; }
-  gaugeP2.retido = modo === 'retida'; gaugeP2.fluxo = modo === 'fluxo';
+  gaugeP2.retido = linView.modoVis === 'retida'; gaugeP2.fluxo = linView.modoVis === 'fluxo';
   document.getElementById('gaugeP2').classList.toggle('retido', gaugeP2.retido);
   document.getElementById('gaugeP2').classList.toggle('fluxo', gaugeP2.fluxo);
   if(vv.metodo === 'venturi' && venturi.fonte === 'venturi' && ventCalibrado()){
@@ -2531,7 +2547,8 @@ setInterval(()=>{
 const VENT_PONTOS      = [5, 10, 15, 20, 30, 45];   // L/min nominais (completo)
 const VENT_JANELA_MS   = 3000;                      // média do dP na calibração
 const VENT_MIN_AMOSTRAS= 50;
-const VENT_CORTE_LMIN  = 5;                         // abaixo disso mostra 0
+const VENT_CORTE_LMIN  = 5;                         // r74: só a linha de referência do gráfico (não corta mais)
+const VENT_ZONA_MORTA_MMHG = 0.15;                  // r74: ΔP abaixo disso = vazão 0 (~0,05 L/min)
 const VENT_ERRO_MAX    = 0.05;                      // IPP3 aprovado até 5% na vazão
 const P_ATM_MMHG       = 694;                       // São Paulo (~760 m de altitude)
 const T_GAS_C          = 22;
@@ -2624,8 +2641,15 @@ function ventVazao(p1, p2){
   const dp = ventDp(p1, p2);
   if(!(dp > 0)) return 0;
   const rho = densidadeCO2(p1);
-  const q = qDeK(ventFuncK()(uDe(dp, rho)), dp, rho);
-  return q < VENT_CORTE_LMIN ? 0 : q;
+  // r74: sem corte de 5 L/min; abaixo do menor ponto calibrado, reta pela origem em ΔP
+  if(dp < VENT_ZONA_MORTA_MMHG) return 0;
+  const pts = ventPontosAtivos();
+  let menor = null; for(const pt of pts) if(!menor || pt.dp < menor.dp) menor = pt;
+  if(menor && dp < menor.dp){
+    const qMin = qDeK(ventFuncK()(uDe(menor.dp, rho)), menor.dp, rho);
+    return qMin * dp / menor.dp;
+  }
+  return qDeK(ventFuncK()(uDe(dp, rho)), dp, rho);
 }
 function ventQTeorica(dp, rho){
   const d1 = venturi.d1/1000, d2 = venturi.d2/1000;
@@ -4777,7 +4801,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r71 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r74 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5430,7 +5454,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r71]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r74]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5536,7 +5560,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r71'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r74'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
