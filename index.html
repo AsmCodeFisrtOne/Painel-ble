@@ -3,7 +3,12 @@
   Painel Serial - Pressão P1 / P2 & Vazão
   Rev: r63
   Changelog:
-    r63 - Calibração da vazão não exige mais a equalização P1/P2 (etapa 2 das
+    r63 - Na tela de Calibração da vazão (engenharia, com senha) o alarme de
+          sobrepressão não abre o aviso de tela cheia nem apita: vira uma faixa
+          vermelha no topo da tela, com P1/P2 e o lembrete de que acima de
+          ~149 mmHg o SP160 satura (vazão medida fica errada). Fora dessa tela
+          o alarme continua igual.
+          Calibração da vazão não exige mais a equalização P1/P2 (etapa 2 das
           pressões): se ela não foi feita, a medição segue com um aviso (os
           sensores de fábrica já concordam sem vazão; a equalização continua
           disponível e recomendada para vazões baixas).
@@ -749,6 +754,7 @@
   #vistaPainel[hidden], .cal-vista[hidden]{ display:none !important; }
   .cal-abas{ display:flex; gap:4px; padding:0 18px; background:var(--panel); border-bottom:1px solid rgba(255,255,255,0.1); }
   .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
+  .vz-alarme{ background:#B3261E; color:#FFF; font-weight:700; padding:8px 14px; border-radius:8px; margin:0 0 10px; font-size:14px; }
   .modo-leitura.alerta{ color:#E7B93C; font-weight:600; }
   .vent-chk{ display:inline-flex; align-items:center; gap:6px; font-weight:600; }
   .vent-corr{ font-family:ui-monospace,Consolas,monospace; color:#F5F5F0; }
@@ -1181,6 +1187,7 @@
     <div id="calCorpo"></div>
   </div>
   <div class="cal-vista" id="vistaVazao" hidden>
+    <div class="vz-alarme" id="vzAlarme" hidden></div>
     <div class="vz-abas" id="vzAbas">
       <button data-sub="venturi">Venturi</button>
       <button data-sub="valvula">Válvula (estimada)</button>
@@ -2839,6 +2846,18 @@ function avaliarAlarme(p1, p2){
   const ativo = acimaP1 || acimaP2;
   document.getElementById('cardP1').classList.toggle('alarm', acimaP1);
   document.getElementById('cardP2').classList.toggle('alarm', acimaP2);
+  // r63: na calibração da vazão, só a faixa no topo (sem tela cheia e sem som)
+  const faixa = document.getElementById('vzAlarme');
+  const emCalVazao = calVista === 'vazao';
+  if(faixa){
+    faixa.hidden = !(ativo && emCalVazao);
+    if(ativo && emCalVazao) faixa.textContent = 'SOBREPRESSÃO: ' + [acimaP1 ? 'P1 ' + p1.toFixed(1) : '', acimaP2 ? 'P2 ' + p2.toFixed(1) : ''].filter(Boolean).join(' · ') +
+      ' mmHg (acima de ' + LIMITE_ALARME_MMHG + '). Reduza a restrição depois do manifold: acima de ~149 mmHg o SP160 satura e a vazão medida fica errada.';
+  }
+  if(emCalVazao){
+    if(alarmeAtivo){ alarmeAtivo = false; clearTimeout(alarmeFechaTimer); fecharAlarme(); }
+    return;
+  }
   if(ativo){
     const partes = [];
     if(acimaP1) partes.push(`P1 ${p1.toFixed(1)}`);
