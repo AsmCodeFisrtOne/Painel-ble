@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r66
+  Rev: r67
   Changelog:
+    r67 - Sem pausa recente (fluxo contínuo), o manômetro do paciente não vai
+          mais para "---": fica no ÚLTIMO valor estático, em cinza, com
+          "ÚLTIMA MEDIDA" no mostrador e a idade no selo ("estática há 12 s").
+          Alarme sem mudança (última estática).
     r66 - Pressão do PACIENTE só ESTÁTICA (medida nas pausas do fluxo, como os
           insufladores comerciais fazem). Pausa = |P1 − P2| < limiar (sem vazão
           no sinterizado) e P2 estável, no sinal cru (sem filtro). Descarta o
@@ -783,6 +787,7 @@
   .versao-tag{ order:99; margin-left:auto; align-self:center; font-size:11.5px; color:#9FC1CD; white-space:nowrap; padding:0 2px; }
   .est-info{ position:absolute; top:2%; left:0; text-align:left; background:rgba(10,27,34,0.75); border:1px solid rgba(255,255,255,0.18); border-radius:12px; padding:3px 9px; font-size:12px; color:#8FA9B3; pointer-events:none; }
   .est-info.velha{ color:#E7B93C; }
+  #gaugeP2.retido{ filter:grayscale(1) opacity(.65); transition:filter .3s; }
   .aviso-p1{ position:fixed; top:58px; left:50%; transform:translateX(-50%); z-index:50; max-width:90vw; box-shadow:0 4px 14px rgba(0,0,0,.4); background:#E7B93C; color:#0A1B22; font-weight:700; padding:6px 10px; border-radius:8px; margin:4px 0; font-size:13px; }
   .vz-alarme{ background:#B3261E; color:#FFF; font-weight:700; padding:8px 14px; border-radius:8px; margin:0 0 10px; font-size:14px; }
   .modo-leitura.alerta{ color:#E7B93C; font-weight:600; }
@@ -898,7 +903,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r66 · firmware: G491 r37 · G431 r35 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r67 · firmware: G491 r37 · G431 r35 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -1500,7 +1505,7 @@ function frame(ts){
       g.draw(g.display, g.rotuloNaN || 'SEM LEITURA', true);
     } else if (g.mode === 'live' && dadosFrescos){
       g.display += (g.target - g.display) * 0.25;   // suavização
-      g.draw(g.display, 'AO VIVO');
+      g.draw(g.display, g.retido ? 'ÚLTIMA MEDIDA' : 'AO VIVO');
     } else {
       // sem conexão ou sem dados: ponteiro volta a zero e o visor mostra "--.-"
       g.display += (g.cfg.min - g.display) * 0.15;
@@ -2235,8 +2240,10 @@ function onQuadro(p1, p2, vazao, e1='ok', e2='ok'){
   gaugeP1.target = pressaoParaMostrar(f1 + bern.c1);
   // r66: manômetro do paciente = pressão estática (pausas do fluxo), no sinal cru
   estAmostra(p1, p2, e1, e2);
-  if(Number.isFinite(est.valor) && !estVelha()){ gaugeP2.target = pressaoParaMostrar(est.valor); }
-  else { gaugeP2.target = NaN; gaugeP2.rotuloNaN = e2 !== 'ok' ? ROTULO_ESTADO[e2] : (Number.isFinite(est.valor) ? 'SEM PAUSA' : 'AGUARDANDO'); }
+  // r67: sem pausa recente fica o último valor estático, em cinza
+  if(e2 === 'ok' && Number.isFinite(est.valor)){ gaugeP2.target = pressaoParaMostrar(est.valor); gaugeP2.retido = estVelha(); }
+  else { gaugeP2.target = NaN; gaugeP2.retido = false; gaugeP2.rotuloNaN = e2 !== 'ok' ? ROTULO_ESTADO[e2] : 'AGUARDANDO'; }
+  document.getElementById('gaugeP2').classList.toggle('retido', !!gaugeP2.retido);
   if(vv.metodo === 'venturi' && venturi.fonte === 'venturi' && ventCalibrado()){
     if(e1 === 'zerando' || e2 === 'zerando') gaugeVazao.rotuloNaN = 'ZERANDO';
     else if(e1 === 'falha' || e2 === 'falha') gaugeVazao.rotuloNaN = 'FALHA NO ZERO';
@@ -4588,7 +4595,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r66 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r67 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5241,7 +5248,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r66]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r67]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5347,7 +5354,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r66'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r67'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
