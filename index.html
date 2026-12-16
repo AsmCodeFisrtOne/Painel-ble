@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r91
+  Rev: r92
   Changelog:
+    r92 - Tutorial: é só tutorial — saem as faixas de estado ao vivo dos
+          passos (conexão/placa, etapas no painel, vazão e linha); ficam os
+          botões "Ler do painel" das tabelas de conferência, que leem o
+          valor do insuflador.
     r91 - Tutorial: ciclo guiado — só uma coisa pisca em amarelo, e é o
           próximo clique (próximo item → Concluí este passo → próximo passo
           ou próximo processo → Imprimir registro); concluir um passo não
@@ -1216,7 +1220,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r91 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r92 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
     <button data-vista="tutorial"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="2.5" y="4" width="15" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 7.3 L12.5 9.5 L8.5 11.7 Z" fill="currentColor"/><path d="M6 17.5 h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Tutorial para Calibrações</button>
@@ -5140,7 +5144,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r91 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r92 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5793,7 +5797,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r91]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r92]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5899,7 +5903,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r91'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r92'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
@@ -6571,9 +6575,7 @@ const TUT_PROCS = [
                ['Ligue o equipamento na chave liga/desliga.', 'ligar', 5, 'Ligue o equipamento'],
                ['Aparece <b>CALIBRANDO O ZERO</b>: espere cerca de 20 s <b>sem encostar</b> nas mangueiras.', 'zero20', 8, 'Espere o zero sem mexer na linha'],
                ['Confira na barra de abas: <b>leitura: P1 DAV · P2 DAV</b> e as versões G491 r37 · G431 r36 · ESP32 r6.', 'barra', 6, 'Confira P1 DAV · P2 DAV e as versões']],
-        c:'Os dois sensores lidos por DAV, sem aviso de erro, P1 e P2 perto de 0 com a linha aberta.',
-        st(){ const vivo = performance.now() - (ultimoQuadroMs || 0) < 1000; const m = (typeof modoTexto === 'function' ? modoTexto() : '') || '';
-              return !vivo ? ['err', 'Sem dados da placa: conecte o painel.'] : /DAV.*DAV/.test(m) ? ['ok', 'Recebendo dados · ' + m] : ['pend', 'Recebendo dados · ' + (m || 'modo de leitura ainda não informado')]; } }
+        c:'Os dois sensores lidos por DAV, sem aviso de erro, P1 e P2 perto de 0 com a linha aberta.' }
     ] },
   { id:'press', nome:'Calibração das pressões', curto:'Pressões', num:1, opcional:true,
     pq:'Faça quando for necessário: equipamento novo, troca de sensor ou placa, ou verificação final reprovada na pressão. A pressão vem da coluna d’água e a referência é o manômetro de alta precisão em T na linha de teste. Ao aplicar uma nova equalização (etapa 2), refaça a vazão e a linha.',
@@ -6582,16 +6584,14 @@ const TUT_PROCS = [
         itens:[['Clique em <b>Abrir a calibração das pressões</b> (ou, no Painel, no cartão <b>Calibração das pressões</b> → <b>Continuar</b>) e digite a <b>senha do fabricante</b>.', 'abrirPress', 9, 'Abrir a calibração → senha do fabricante'],
                ['Clique em <b>Começar etapa 1</b> → <b>Começar</b>. Com a linha aberta e sem fluxo, clique em <b>Feito</b>. O painel mede 5 s; aprovado, clique em <b>Concluir</b>.', 'etapa1', 10, 'Começar etapa 1 → Começar → Feito → Concluir'],
                ['Volte ao tutorial e clique em <b>Concluí este passo</b>.', 'concluir', 6, 'Concluí este passo']],
-        c:'Etapa 1 aprovada pelo painel (vale até desconectar, a placa zerar de novo ou 30 min).',
-        st(){ return calEtapaFeita(1) ? ['ok', 'No painel: etapa 1 válida.'] : ['pend', 'No painel: etapa 1 pendente.']; } },
+        c:'Etapa 1 aprovada pelo painel (vale até desconectar, a placa zerar de novo ou 30 min).' },
       { t:'Equalizar P1 e P2', ir:['Abrir a calibração das pressões', () => calComSenha(() => calVistaIr('coleta'))],
         itens:[['Clique em <b>Começar etapa 2</b> → <b>Começar</b>. O painel grava o zero inicial com a linha aberta.', 'etapa2ini', 8, 'Começar etapa 2 → Começar (zero inicial)'],
                ['Nesta etapa o <b>insuflador fecha a válvula de saída</b> sozinho (você não faz nada). Confira na tela e clique em <b>Feito</b>.', 'tampar', 8, 'Válvula de saída fechada pelo insuflador → Feito'],
                ['Ligue a coluna d’água na entrada de teste <b>pelo filtro hidrofóbico</b> e o <b>manômetro de alta precisão em T</b> na mesma linha. Níveis de água iguais (0 mmHg).', 'montarColuna', 9, 'Coluna pelo filtro + manômetro em T'],
                ['Suba o reservatório até o manômetro marcar <b>10</b>, solte e espere o bip. Repita em <b>20, 40 e 60 mmHg</b>.', 'niveis', 16, 'Suba até 10, 20, 40, 60 mmHg no manômetro'],
                ['Desça o reservatório (zero final). Confira o resultado verde e clique em <b>Aplicar</b> → <b>OK</b>.', 'aplicar', 9, 'Zero final → Aplicar → OK']],
-        c:'Resultado aprovado pelo painel e aplicado.',
-        st(){ return calEtapaFeita(2) ? ['ok', 'No painel: equalização aplicada (G2 = ' + tutF(cal.g2, 4) + ').'] : ['pend', 'No painel: equalização pendente.']; } },
+        c:'Resultado aprovado pelo painel e aplicado.' },
       { t:'Conferir com o manômetro', conf:'pref',
         itens:[['Mesma montagem. Suba até cerca de <b>10 mmHg</b>. Digite o valor do <b>manômetro</b> na linha "≈ 10 mmHg" abaixo e clique em <b>Ler do painel</b> (3 s).', 'confRef', 9, 'Manômetro → digite → Ler do painel'],
                ['Faça o mesmo em cerca de <b>20</b> e <b>40 mmHg</b>.', 'confRef2', 14, 'Repita em 20 e 40 mmHg'],
@@ -6605,10 +6605,7 @@ const TUT_PROCS = [
         itens:[['Ligue a mangueira do insuflador na <b>entrada de baixo</b> do rotâmetro e <b>aperte bem as conexões</b>. Rotâmetro <b>na vertical</b>, saída de cima <b>livre</b>: todo o gás tem de passar por ele.', 'rotMont', 8, 'Mangueira embaixo, conexões firmes, rotâmetro na vertical'],
                ['Clique em <b>Abrir a calibração da vazão</b> (senha). Em <b>ΔP da vazão</b> escolha <b>P2 − P1</b>; digite <b>D1 7,2</b> e <b>D2 3,7</b>.', 'configVen', 10, 'ΔP = P2 − P1, D1 7,2, D2 3,7'],
                ['No Painel, cartão <b>Método de medição da vazão</b>: no Venturi, clique em <b>usar no manômetro</b>.', 'metodoVen', 6, 'Venturi no manômetro']],
-        c:'Conexões firmes, rotâmetro na vertical; ΔP = P2 − P1, D1 7,2 e D2 3,7.',
-        st(){ const ok = venturi.p1Estreito, dd = Math.abs(venturi.d1 - 7.2) < 0.05 && Math.abs(venturi.d2 - 3.7) < 0.05;
-              return ok && dd ? ['ok', 'No painel: ΔP = P2 − P1, D1 ' + tutF(venturi.d1, 1) + ' · D2 ' + tutF(venturi.d2, 1) + ' mm.']
-                   : !ok ? ['err', 'No painel: ΔP ainda como P1 − P2 (sinterizado). Troque para P2 − P1.'] : ['pend', 'No painel: confira D1 7,2 e D2 3,7 mm.']; } },
+        c:'Conexões firmes, rotâmetro na vertical; ΔP = P2 − P1, D1 7,2 e D2 3,7.' },
       { t:'Calibrar os 6 pontos', ir:['Abrir a calibração da vazão', () => vzAbrir('venturi')], calc:true,
         itens:[['Ajuste a vazão no aparelho (▲ de 1 em 1) até ficar <b>perto</b> de 5 L/min. Não precisa ser exato.', 'ajusteQ', 8, 'Ajuste perto do ponto (não precisa ser exato)'],
                ['Espere a boia parar. Com o <b>olho na altura da boia</b>, leia no <b>topo</b> da boia. Ex.: 4,6.', 'leitura', 9, 'Olho na altura da boia, leia no topo'],
@@ -6616,9 +6613,7 @@ const TUT_PROCS = [
                ['Na calibração do Venturi, digite <b>4,8</b> (o valor corrigido, não o 5 do ponto) na casa do ponto 5 e clique em <b>Calibrar</b>. Espere 3 s até "ok".', 'digitarQ', 8, 'Digite 4,8 na casa de 5 → Calibrar → ok'],
                ['Repita para <b>10, 15, 20, 30 e 40 L/min</b>. Não passe de 40 (fim da escala do rotâmetro).', 'repetirQ', 12, 'Repita até 40 L/min']],
         c:'Os 6 pontos feitos, sempre a leitura do rotâmetro corrigida, pontos em ordem e bem separados.',
-        av:'Recalibrou a vazão? Refaça a calibração da linha (processo 3): ela depende da escala da vazão.',
-        st(){ const n = ventPontosAtivos().length, tot = ventNominais().length;
-              return ventCalibrado() ? ['ok', 'No painel: vazão calibrada (' + n + ' de ' + tot + ' pontos).' + (vv.metodo === 'venturi' ? '' : ' Atenção: o manômetro está usando a válvula estimada.')] : ['pend', 'No painel: ' + n + ' de ' + tot + ' pontos.']; } }
+        av:'Recalibrou a vazão? Refaça a calibração da linha (processo 3): ela depende da escala da vazão.' }
     ] },
   { id:'lin', nome:'Calibração da linha', curto:'Linha', num:3,
     pq:'Mede quanto o P2 lê acima do paciente com fluxo (perdas da mangueira, filtro e ponta). Sempre com a ponta livre para a atmosfera: a referência é 0 mmHg.',
@@ -6633,13 +6628,7 @@ const TUT_PROCS = [
                ['O cartão mostra a próxima vazão-alvo. Ajuste no aparelho até "na faixa", espere estabilizar e clique em <b>Capturar ponto (3 s)</b>.', 'capturar', 11, 'Ajuste até "na faixa" → Capturar'],
                ['Repita até os 6 alvos ficarem verdes (5 a 40 L/min) e confira a coluna <b>Resíduo</b>.', 'residuo', 8, 'Todos verdes, resíduo até ± 0,5']],
         c:'Os 6 alvos capturados, de 5 a 40 L/min, com resíduo de no máximo ± ' + tutF(TUT_TOL.linRes, 1) + ' mmHg em cada um.',
-        av:'Com a ponta livre, a 40 L/min a perda da linha pode passar de 60 mmHg. Se o alarme de sobrepressão tocar, pare na vazão anterior e anote no diário.',
-        st(){ const n = lin.pontos.length, r = tutLinRes(), ref0 = lin.pontos.every(p => Math.abs(p.ref) < 0.05);
-              const feitos = TUT_ALVOS.filter(a => lin.pontos.some(p => Math.abs(p.q - a) <= LIN_TOL_LMIN)).length;
-              if(!lin.ok || feitos < TUT_ALVOS.length) return ['pend', 'No painel: ' + feitos + ' de ' + TUT_ALVOS.length + ' vazões-alvo capturadas.'];
-              if(!ref0) return ['err', 'No painel: há ponto com referência diferente de 0 (não foi para a atmosfera).'];
-              return r <= TUT_TOL.linRes ? ['ok', 'No painel: ' + n + ' pontos, resíduo máx. ' + tutF(r, 2) + ' mmHg · erro(Q) = ' + tutF(lin.a, 4) + '·Q + ' + tutF(lin.b, 5) + '·Q².']
-                                         : ['err', 'No painel: resíduo máx. ' + tutF(r, 2) + ' mmHg (acima de ' + tutF(TUT_TOL.linRes, 1) + '). Refaça o ponto ruim.']; } }
+        av:'Com a ponta livre, a 40 L/min a perda da linha pode passar de 60 mmHg. Se o alarme de sobrepressão tocar, pare na vazão anterior e anote no diário.' }
     ] },
   { id:'verif', nome:'Verificação final', icone:'verif',
     pq:'Confere o equipamento calibrado na giga (abdômen artificial com alavanca fechada / LOW / HIGH e manômetro de alta precisão). Nada é ajustado aqui: só medido e registrado. Tolerâncias do manual de serviço do Mindray HS-50H.',
@@ -6927,7 +6916,7 @@ function tutImprimir(){
     .ass{ margin-top:28pt; display:flex; gap:40pt; } .ass div{ flex:1; border-top:0.8pt solid #333; padding-top:3pt; font-size:9.5pt; color:#444; } @page{ size:A4; }</style></head><body>
     <h1>Registro de calibração — insuflador de CO₂</h1>
     <div class="sub">Nº de série: <b>${E(tut.serie || '—')}</b> · Operador: <b>${E(tut.operador || '—')}</b> · Início: ${tut.inicio ? new Date(tut.inicio).toLocaleString('pt-BR') : '—'} · Impresso em ${new Date().toLocaleString('pt-BR')}<br>
-    Painel Serial r91 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
+    Painel Serial r92 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
     <h2>Processos</h2><table><tr><th>Processo</th><th>Passo</th><th>Concluído em</th></tr>
     ${L.map(x => x.passos.map((s, k) => `<tr>${k ? '' : `<td rowspan="${x.passos.length}"><b>${E(x.proc)}</b></td>`}<td>${E(s.t)}</td><td class="${s.ok === false ? 'err' : ''}">${E(s.q)}</td></tr>`).join('')).join('')}</table>
     <h2>Calibrações gravadas no painel</h2><table>
