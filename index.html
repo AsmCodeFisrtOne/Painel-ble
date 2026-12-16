@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r80
+  Rev: r82
   Changelog:
+    r82 - Arrastar o mouse não seleciona mais (não pinta de azul) os
+          mostradores, manômetros, gráficos, títulos e botões do painel.
+          Continuam selecionáveis: campos de digitação, tabelas e textos de
+          ajuda dos cartões, e todo o Diário de bordo.
+    r81 - Painel "SINAL AO VIVO" sobe para logo abaixo da faixa de indicadores
+          (volume, tempo, pressão máxima); os cartões ficam abaixo dele.
     r80 - Gráfico "bruto x filtrado" (últimos 10 s) sai de dentro do cartão
           de filtros e vira painel fixo principal, abaixo dos cartões (que
           ficam fechados). Abas P1 / P2 / ΔP no próprio painel, sincronizadas
@@ -1005,12 +1011,18 @@
   .kpi-acoes{ display:flex; align-items:center; margin-left:auto; }
 
   /* r80: painel fixo do sinal */
-  .sinal-fixo{ background:#0A1B22; border:2px solid #E7B93C; border-radius:14px; padding:10px 14px 12px; margin-top:4px; }
+  .sinal-fixo{ background:#0A1B22; border:2px solid #E7B93C; border-radius:14px; padding:10px 14px 12px; margin:0 0 4px; }
   .sinal-tit{ display:flex; align-items:center; gap:10px; color:#E7B93C; font-weight:800; letter-spacing:.6px; font-size:13px; margin:0 4px 6px; }
   .sinal-fixo .filt-grafico{ background:rgba(255,255,255,0.03); margin-top:0; }
   .sinal-fixo .filt-grafico canvas{ height:max(180px, calc(100vh - 685px)); }
   .sinal-fixo .filt-legenda{ align-items:center; flex-wrap:wrap; }
   .sinal-abas{ display:flex; gap:6px; margin:0 8px 0 0; }
+
+  /* r82: sem seleção de texto ao arrastar no painel */
+  .topbar, #vistaPainel{ -webkit-user-select:none; user-select:none; }
+  #vistaPainel input, #vistaPainel textarea, #vistaPainel select,
+  #vistaPainel table, #vistaPainel .vent-nota, #vistaPainel .filt-desc, #vistaPainel [contenteditable]{ -webkit-user-select:text; user-select:text; }
+  #vistaPainel canvas{ -webkit-user-drag:none; }
 </style>
 </head>
 <body>
@@ -1023,7 +1035,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r80 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r82 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -1105,6 +1117,19 @@
       </div>
       <div class="kpi-acoes"><button class="vent-btn sec" id="kpiNovaSessao" title="Zera volume, tempo e pressão máxima">Nova sessão</button></div>
     </div>
+    <section class="sinal-fixo" id="sinalFixo">
+      <div class="sinal-tit"><svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><polyline points="1,8 5,8 7,2 10,11 13,4 15,8 19,8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>SINAL AO VIVO · bruto × filtrado</div>
+      <div class="filt-grafico">
+        <div class="filt-legenda">
+          <div class="filt-abas sinal-abas" id="sinalAbas"><button data-sinal="p1" class="ativa">P1</button><button data-sinal="p2">P2</button><button data-sinal="dp">ΔP (vazão)</button></div>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
+          <span id="filtJanela">últimos 10 s</span>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" id="filtZoom" checked> Zoom no ruído (escala automática a partir de 0,06 mmHg)</label>
+        </div>
+        <canvas id="filtChart" width="1000" height="260" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
+      </div>
+    </section>
   <div class="filt-card" id="vmCard">
     <details id="vmDetails">
       <summary>
@@ -1274,19 +1299,7 @@
       <div class="vent-nota">Com fluxo, o P2 lê acima do paciente (perdas da mangueira, conexões e ponta). A curva erro(Q) = a·Q + b·Q² é medida na linha montada: trocou mangueira, trocater ou ponta, refaça. Use vazões espalhadas (ex.: 5, 10, 15, 20, 25 L/min). Precisa da vazão calibrada. Nas pausas o manômetro mostra sempre a estática medida.</div>
     </details>
   </div>
-    <section class="sinal-fixo" id="sinalFixo">
-      <div class="sinal-tit"><svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><polyline points="1,8 5,8 7,2 10,11 13,4 15,8 19,8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>SINAL AO VIVO · bruto × filtrado</div>
-      <div class="filt-grafico">
-        <div class="filt-legenda">
-          <div class="filt-abas sinal-abas" id="sinalAbas"><button data-sinal="p1" class="ativa">P1</button><button data-sinal="p2">P2</button><button data-sinal="dp">ΔP (vazão)</button></div>
-          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
-          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
-          <span id="filtJanela">últimos 10 s</span>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" id="filtZoom" checked> Zoom no ruído (escala automática a partir de 0,06 mmHg)</label>
-        </div>
-        <canvas id="filtChart" width="1000" height="260" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
-      </div>
-    </section>
+
 
   <div class="vent-card">
     <details id="ventDetails">
@@ -4915,7 +4928,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r80 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r82 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5568,7 +5581,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r80]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r82]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5674,7 +5687,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r80'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r82'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
