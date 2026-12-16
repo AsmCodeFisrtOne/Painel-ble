@@ -1,8 +1,12 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r87
+  Rev: r88
   Changelog:
+    r88 - Calibração da vazão (tutorial e cartão do Venturi): texto deixa claro
+          que não é preciso acertar o valor do ponto (ajuste perto, o painel
+          usa o valor digitado) e que o valor digitado é sempre a leitura do
+          rotâmetro corrigida, nunca a vazão mostrada pelo aparelho.
     r87 - Calibração das pressões (painel e tutorial): manômetro de alta
           precisão em T na linha de teste da coluna d'água, como referência;
           os níveis (10, 20, 40, 60 mmHg) passam a ser ajustados pelo
@@ -1169,7 +1173,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r87 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r88 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
     <button data-vista="tutorial"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="2.5" y="4" width="15" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 7.3 L12.5 9.5 L8.5 11.7 Z" fill="currentColor"/><path d="M6 17.5 h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Tutorial para Calibrações</button>
@@ -1518,8 +1522,9 @@
       </div>
       <div class="vent-msg" id="ventMsg"></div>
       <div class="vent-nota">
-        Como calibrar: Venturi novo com P1 na garganta e P2 depois do difusor (ΔP = P2 − P1). Pontos de 5 a 40 L/min, rotâmetro de CO₂ com a saída para a atmosfera. Ajuste a vazão perto do ponto,
-        espere estabilizar, digite o valor que o medidor de referência mostra e clique em
+        Como calibrar: Venturi novo com P1 na garganta e P2 depois do difusor (ΔP = P2 − P1). Pontos de 5 a 40 L/min, rotâmetro de CO₂ com a saída para a atmosfera. Ajuste a vazão <b>perto</b> do ponto
+        (não precisa acertar: o painel usa o valor digitado), espere o flutuador parar e digite a leitura do
+        <b>rotâmetro</b> corrigida (× 1,05 se a escala é de CO₂ a 760 mmHg), nunca a vazão mostrada pelo aparelho. Clique em
         <b>Calibrar</b> (o painel faz a média de 3 s do ΔP). A vazão só aparece com todos os pontos
         do método ativo feitos. IPP3: faça primeiro a calibração completa; o painel escolhe os
         melhores pontos e só aprova se o erro for até 5%. Abaixo de 5 L/min o manômetro mostra 0. A calibração fica salva neste navegador;
@@ -5092,7 +5097,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r87 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r88 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5745,7 +5750,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r87]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r88]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5851,7 +5856,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r87'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r88'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
@@ -6317,9 +6322,9 @@ const TUT_PROCS = [
                    : !ok ? ['err', 'No painel: ΔP ainda como P1 − P2 (sinterizado). Troque para P2 − P1.'] : ['pend', 'No painel: confira D1 7,2 e D2 3,7 mm (só para o Cd).']; } },
       { t:'Calibrar os 6 pontos', cena:'vPontos', ir:['Abrir a calibração da vazão', () => vzAbrir('venturi')], calc:true,
         f:['Abra a calibração do Venturi (senha). Pontos: <b>5, 10, 15, 20, 30 e 40 L/min</b> (mais pontos embaixo: no Venturi o ΔP cresce com Q²).',
-           'Ajuste a vazão perto do ponto e espere o flutuador parar.',
-           'Leia o rotâmetro e corrija para a pressão local (calculadora abaixo; × 1,05 se a escala é de CO₂ a 760 mmHg).',
-           'Digite o valor <b>corrigido</b> no ponto e clique em <b>Calibrar</b> (média de 3 s). Repita para todos.',
+           'Ajuste a vazão <b>perto</b> do ponto. Não precisa acertar: o painel usa o valor que você digitar.',
+           'Espere o flutuador parar e leia o <b>rotâmetro</b> (é ele a referência, nunca o valor mostrado pelo aparelho).',
+           'Digite a leitura <b>corrigida</b> (× 1,05, calculadora abaixo) na casa do ponto e clique em <b>Calibrar</b> (média de 3 s). Exemplo: rotâmetro 9,4 → digite 9,9 na casa de 10. Repita para todos, mantendo os pontos em ordem e bem separados.',
            'O último ponto é 40 L/min (fim de escala do rotâmetro). Acima disso, até 50 L/min, o painel segue a curva do Venturi com o Cd do último ponto.'],
         c:'Os 6 pontos feitos, curva sempre subindo, sem ponto marcado fora.',
         av:'Recalibrou a vazão? Refaça a calibração da linha (processo 3): ela depende da escala da vazão.',
@@ -6586,7 +6591,7 @@ function tutImprimir(){
     .ass{ margin-top:28pt; display:flex; gap:40pt; } .ass div{ flex:1; border-top:0.8pt solid #333; padding-top:3pt; font-size:9.5pt; color:#444; } @page{ size:A4; }</style></head><body>
     <h1>Registro de calibração — insuflador de CO₂</h1>
     <div class="sub">Nº de série: <b>${E(tut.serie || '—')}</b> · Operador: <b>${E(tut.operador || '—')}</b> · Início: ${tut.inicio ? new Date(tut.inicio).toLocaleString('pt-BR') : '—'} · Impresso em ${new Date().toLocaleString('pt-BR')}<br>
-    Painel Serial r87 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
+    Painel Serial r88 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
     <h2>Processos</h2><table><tr><th>Processo</th><th>Passo</th><th>Concluído em</th></tr>
     ${L.map(x => x.passos.map((s, k) => `<tr>${k ? '' : `<td rowspan="${x.passos.length}"><b>${E(x.proc)}</b></td>`}<td>${E(s.t)}</td><td class="${s.ok === false ? 'err' : ''}">${E(s.q)}</td></tr>`).join('')).join('')}</table>
     <h2>Calibrações gravadas no painel</h2><table>
