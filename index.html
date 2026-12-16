@@ -1,8 +1,15 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r89
+  Rev: r90
   Changelog:
+    r90 - Tutorial: cada animação para no fim e espera o operador apertar
+          "próximo" (o botão pisca; "Ver de novo" repete); selos verde/vermelho
+          alinhados e do tamanho do texto; sem água e sabão; captura da linha
+          animada na ordem do texto (mensagem, ajuste ▲ de 1 em 1, na faixa,
+          espere estabilizar, Capturar); verificação com vazamento em 4 itens
+          (LOW → anota em LOW → HIGH → anota em HIGH), preenchendo com a
+          alavanca ainda na posição.
     r89 - Tutorial para o chão de fábrica: cada item numerado de cada passo
           tem a sua própria animação, que mostra tudo o que o operador faz:
           mão nas ações físicas (gás, mangueiras, tampa, coluna d'água,
@@ -1169,12 +1176,7 @@
   .tut-itens li.at{ border-left-color:#E7B93C; background:rgba(231,185,60,0.12); color:#FFF8E1; }
   .tut-anim-ctrl #tutItemN{ font-weight:700; color:#F5F5F0; white-space:nowrap; }
   .tut-anim-ctrl #tutItAnt, .tut-anim-ctrl #tutItProx{ padding:5px 9px; }
-  /* r89: itens com animação própria */
-  .tut-itens li{ cursor:pointer; border-left:3px solid transparent; padding:3px 0 3px 8px; margin-left:-11px; border-radius:0 6px 6px 0; }
-  .tut-itens li:hover{ background:rgba(255,255,255,0.05); }
-  .tut-itens li.at{ border-left-color:#E7B93C; background:rgba(231,185,60,0.12); color:#FFF8E1; }
-  .tut-anim-ctrl #tutItemN{ font-weight:700; color:#F5F5F0; white-space:nowrap; }
-  .tut-anim-ctrl #tutItAnt, .tut-anim-ctrl #tutItProx{ padding:5px 9px; }
+  .tut-anim-ctrl button.piscar{ background:#E7B93C; color:#0A1B22; border-color:#FFE08A; animation:calBrilho 1.6s ease-in-out infinite; padding:5px 14px; }
   /* r84: vazões-alvo da linha */
   .lin-alvos{ margin:10px 0 4px; }
   .lin-chips{ display:flex; flex-wrap:wrap; gap:6px; margin-bottom:6px; }
@@ -1197,7 +1199,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r89 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r90 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
     <button data-vista="tutorial"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="2.5" y="4" width="15" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 7.3 L12.5 9.5 L8.5 11.7 Z" fill="currentColor"/><path d="M6 17.5 h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Tutorial para Calibrações</button>
@@ -5121,7 +5123,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r89 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r90 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5774,7 +5776,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r89]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r90]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5880,7 +5882,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r89'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r90'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
@@ -6172,14 +6174,15 @@ function tZoom(cx, cy, r, corpo, t0, t1, D, ox, oy){
   return tG(t0, t1, D, liga + `<clipPath id="${id}"><circle cx="${cx}" cy="${cy}" r="${r}"/></clipPath><circle cx="${cx}" cy="${cy}" r="${r}" fill="#0A1B22"/>` +
     `<g clip-path="url(#${id})">${corpo}</g><circle cx="${cx}" cy="${cy}" r="${r}" fill="none" stroke="${TC.am}" stroke-width="3"/>`);
 }
+function tLarg(txt){ return txt.length * 7.3 + 50; }   // r90: selo um pouco mais largo que o texto em negrito
 function tNao(x, y, txt, t0, t1, D){
-  const w = txt.length * 6.4 + 46;
+  const w = tLarg(txt); x = Math.min(x, 632 - w);
   return tG(t0, t1, D, `<rect x="${x}" y="${y}" width="${w}" height="30" rx="8" fill="#C23B22"/>` +
     `<circle cx="${x + 16}" cy="${y + 15}" r="8.5" fill="none" stroke="#fff" stroke-width="2.4"/><path d="M${x + 10} ${y + 21} L${x + 22} ${y + 9}" stroke="#fff" stroke-width="2.4"/>` +
     tTxt(x + 32, y + 19.5, 12, txt, '#fff', 800, 'start'));
 }
 function tOkM(x, y, txt, t0, t1, D){
-  const w = txt.length * 6.4 + 44;
+  const w = tLarg(txt); x = Math.min(x, 632 - w);
   return tG(t0, t1, D, `<rect x="${x}" y="${y}" width="${w}" height="30" rx="8" fill="#2E6B37" stroke="${TC.vd}"/>` + tCheck(x + 16, y + 15, 9) + tTxt(x + 32, y + 19.5, 12, txt, '#fff', 800, 'start'));
 }
 // insuflador com o ajuste de vazão (▲▼) e o valor mostrado: vals = [[t0, t1, 'texto']]
@@ -6256,7 +6259,7 @@ const TCENA = {
       tNao(330, 210, 'não use mangueira de outro kit', 0.6, 1, D);
   },
   separar(D){
-    const it = ['Coluna d’água + tampa da saída', 'Manômetro de alta precisão', 'Rotâmetro de CO₂ (até 40 L/min)', 'Abdômen artificial (alavanca)', 'Água e sabão (vazamentos)'];
+    const it = ['Coluna d’água + tampa da saída', 'Manômetro de alta precisão', 'Rotâmetro de CO₂ (até 40 L/min)', 'Abdômen artificial (alavanca)'];
     return it.map((n, i) => tG(0.08 + i * 0.13, 1, D, tCheck(150, 52 + i * 40, 11) + tTxt(172, 57 + i * 40, 14, n, TC.ln, 700, 'start'))).join('');
   },
   serie(D){
@@ -6348,13 +6351,7 @@ const TCENA = {
   rotMont(D){
     return tInsV(30, 110, [[0, 1, '0']], D) + tG(0.12, 1, D, tMang('M180 174 C 260 174, 300 246, 344 232', null, D)) + tRot(330, 54, 166, [[0, 0]], D, false) + tTxt(380, 200, 12, 'ROTÂMETRO', TC.dim, 700, 'start') + tAtm(344, 36, D, 0.5, 1) +
       tMao([[0, 300, 290], [0.1, 344, 240], [0.3, 344, 240], [0.45, 440, 290]], D, [[0.2, 344, 240]]) +
-      tOkM(390, 90, 'na vertical, saída livre (atmosfera)', 0.5, 1, D) + tNao(380, 140, 'nada ligado na saída de cima', 0.7, 1, D);
-  },
-  sabao(D){
-    return tInsV(30, 110, [[0, 1, '15']], D) + tMang('M180 174 C 260 174, 300 246, 344 232', [[0, 1]], D) + tRot(330, 54, 166, [[0, 14.3]], D, false) + tAtm(344, 36, D) +
-      tMao([[0, 300, 290], [0.1, 182, 186], [0.3, 182, 186], [0.4, 344, 244], [0.6, 344, 244], [0.75, 300, 290]], D, [[0.2, 182, 186], [0.5, 344, 244]]) +
-      tZoom(500, 120, 60, `<circle cx="490" cy="120" r="9" fill="none" stroke="#fff" stroke-width="2"/><circle cx="508" cy="108" r="6" fill="none" stroke="#fff" stroke-width="2"/><circle cx="505" cy="132" r="4" fill="none" stroke="#fff" stroke-width="2"/>` + tTxt(500, 152, 10, 'bolha = vazamento', '#FFB3A5', 800), 0.35, 0.65, D, 344, 244) +
-      tOkM(420, 215, 'sem bolhas: pode seguir', 0.7, 1, D);
+      tOkM(20, 14, 'na vertical, saída livre (atmosfera)', 0.5, 1, D) + tNao(20, 52, 'nada ligado na saída de cima', 0.7, 1, D);
   },
   configVen(D){
     return TUT_PAINEL(tTxt(40, 40, 13, 'Calibração da vazão · Venturi', TC.ln, 800, 'start') +
@@ -6427,16 +6424,22 @@ const TCENA = {
       tOkM(40, 130, 'ponta livre para a atmosfera = 0 mmHg', 0.35, 1, D) + tNao(40, 176, 'não digite o manômetro aqui', 0.6, 1, D)) +
       tCur([[0, 600, 260], [0.15, 85, 92], [0.35, 85, 92], [0.5, 600, 260]], D, [[0.17, 85, 92]]);
   },
-  capturar(D){
-    const chips = (k, t) => TUT_ALVOS.map((a, i) => `<rect x="${40 + i * 74}" y="50" width="66" height="22" rx="11" fill="${i < k ? '#3C8A46' : '#0A1B22'}" stroke="${i === k ? TC.am : 'rgba(255,255,255,0.3)'}" stroke-width="1.5"/>` + tTxt(73 + i * 74, 65, 11, a + ' L/min', TC.ln, 700)).join('');
-    return TUT_PAINEL(tTxt(40, 40, 13, 'Calibração da linha', TC.ln, 800, 'start') + tG(0, 0.62, D, chips(1)) + tG(0.62, 1, D, chips(2)) +
-      tG(0, 0.35, D, tTxt(40, 96, 12, 'Próxima: 10 L/min · agora 6,2 L/min · aumente a vazão', TC.am, 700, 'start')) +
-      tG(0.35, 0.62, D, tTxt(40, 96, 12, 'Próxima: 10 L/min · agora 10,1 L/min · na faixa: capture', TC.vd, 700, 'start')) +
-      tBot(40, 112, 160, 28, 'Capturar ponto (3 s)', [0.42], D) + tG(0.43, 0.6, D, tTxt(215, 131, 12, 'capturando… 3 s', TC.dim, 700, 'start')) +
-      tG(0.6, 1, D, tTxt(40, 170, 12, '2   10,1 L/min   P2 cru 5,62   ref 0,00   resíduo 0,05', TC.ln, 700, 'start'))) +
-      tInsV(470, 120, [[0, 0.2, '6'], [0.2, 1, '10']], D) +
-      tMao([[0, 600, 290], [0.08, 582, 156], [0.25, 582, 156], [0.32, 640, 290]], D, [[0.15, 582, 156]]) +
-      tCur([[0, 420, 260], [0.35, 120, 126], [0.48, 120, 126], [0.6, 420, 260]], D, [[0.42, 120, 126]]);
+  capturar(D){   // r90: na ordem do texto: mensagem → ajuste ▲ (1 em 1) → na faixa → espere estabilizar → Capturar → linha nova
+    const chips = k => TUT_ALVOS.map((a, i) => `<rect x="${40 + i * 74}" y="50" width="66" height="22" rx="11" fill="${i < k ? '#3C8A46' : '#0A1B22'}" stroke="${i === k ? TC.am : 'rgba(255,255,255,0.3)'}" stroke-width="1.5"/>` + tTxt(73 + i * 74, 65, 11, a + ' L/min', TC.ln, 700)).join('');
+    const passos = [[0.14, '7', '7,0'], [0.2, '8', '8,0'], [0.26, '9', '9,1'], [0.32, '10', '10,1']];
+    let disp = [[0, 0.14, '6']], agora = tG(0, 0.14, D, tTxt(40, 96, 12, 'Próxima: 10 L/min · agora 6,0 L/min · aumente a vazão', TC.am, 700, 'start'));
+    passos.forEach(([t, d, q], i) => { const fim = i < 3 ? passos[i + 1][0] : 1; disp.push([t, fim, d]);
+      if(i < 3) agora += tG(t, fim, D, tTxt(40, 96, 12, 'Próxima: 10 L/min · agora ' + q + ' L/min · aumente a vazão', TC.am, 700, 'start'));
+      else agora += tG(t, 0.78, D, tTxt(40, 96, 12, 'Próxima: 10 L/min · agora 10,1 L/min · na faixa: capture', TC.vd, 700, 'start')); });
+    agora += tG(0.78, 1, D, tTxt(40, 96, 12, 'Próxima: 15 L/min · agora 10,1 L/min · aumente a vazão', TC.am, 700, 'start'));
+    return TUT_PAINEL(tTxt(40, 40, 13, 'Calibração da linha', TC.ln, 800, 'start') + tG(0, 0.78, D, chips(1)) + tG(0.78, 1, D, chips(2)) + agora +
+      tBot(40, 112, 160, 28, 'Capturar ponto (3 s)', [0.55], D) +
+      tG(0.56, 0.76, D, tTxt(215, 131, 12, 'capturando… 3 s', TC.dim, 700, 'start') + `<rect x="215" y="138" width="0" height="6" rx="3" fill="${TC.am}">${tAnim('width', [[0.56, 0], [0.75, 120]], D)}</rect>`) +
+      tG(0.78, 1, D, tTxt(40, 172, 12, '10,1 L/min · P2 cru 5,62 · ref 0,00 · resíduo 0,05', TC.ln, 700, 'start'))) +
+      tInsV(470, 120, disp, D) +
+      tOkM(40, 196, 'espere estabilizar (alguns segundos)', 0.38, 0.54, D) +
+      tMao([[0, 600, 300], [0.1, 582, 156], [0.36, 582, 156], [0.4, 640, 300]], D, [[0.14, 582, 156], [0.2, 582, 156], [0.26, 582, 156], [0.32, 582, 156]]) +
+      tCur([[0, 420, 300], [0.48, 120, 126], [0.6, 120, 126], [0.72, 420, 300]], D, [[0.55, 120, 126]]);
   },
   residuo(D){
     return TUT_PAINEL(tTxt(40, 40, 13, 'Tabela da linha', TC.ln, 800, 'start') + tTxt(40, 66, 10, 'VAZÃO (L/min)', TC.dim, 700, 'start') + tTxt(150, 66, 10, 'RESÍDUO (mmHg)', TC.dim, 700, 'start') +
@@ -6462,23 +6465,30 @@ const TCENA = {
       tJan(330, 60, 280, 120, 'Conferência (tutorial)', tConfLinha(342, 100, 'Pressão', '15,0', '14,8', '−0,2 ok', 0.2, 0.45, D)) +
       tCur([[0, 620, 270], [0.15, 462, 112], [0.35, 462, 112], [0.4, 543, 112], [0.5, 543, 112], [0.65, 620, 270]], D, [[0.18, 462, 112], [0.45, 543, 112]]);
   },
-  lowHigh(D){
-    const alav = [[0, 0], [0.06, 0], [0.12, 35], [0.5, 35], [0.56, -35], [1, -35]];
-    return tInsV(20, 120, [[0, 0.14, '0,0'], [0.14, 0.56, '6,0'], [0.56, 1, '12,0']], D) + tMang('M170 184 C 230 184, 250 206, 292 206', [[0, 0], [0.12, 1]], D) +
-      tAbd(300, 160, [[0, 1]], D, alav) + tTxt(462, 234, 11, 'LOW', TC.am, 700, 'end') + tTxt(497, 256, 11, 'HIGH', TC.am, 700, 'start') + tAtm(500, 220, D, 0.12, 1, true) +
-      `<path d="M440 160 V140" stroke="${TC.mg}" stroke-width="5"/>` + tDial(440, 112, 28, 40, [[0, 15]], D, '') +
-      tMao([[0, 560, 290], [0.04, 486, 254], [0.12, 462, 252], [0.2, 560, 290], [0.48, 560, 290], [0.52, 462, 252], [0.56, 500, 254], [0.62, 600, 290]], D) +
-      tOkM(30, 40, 'LOW: espere estabilizar → anote', 0.2, 0.5, D) + tOkM(30, 40, 'HIGH: espere estabilizar → anote', 0.64, 1, D);
+  alavanca(D, de, para, rot, vazao){   // r90: muda a alavanca e espera estabilizar (a pressão volta ao setpoint)
+    const ang = { FECHADA:0, LOW:35, HIGH:-35 };
+    const alav = [[0, ang[de]], [0.15, ang[de]], [0.25, ang[para]]];
+    const mx = para === 'LOW' ? 462 : 500;
+    return tInsV(20, 120, [[0, 0.3, de === 'FECHADA' ? '0,0' : '6,0'], [0.3, 1, vazao]], D) + tMang('M170 184 C 230 184, 250 206, 292 206', [[0, de === 'FECHADA' ? 0 : 1], [0.28, 1]], D) +
+      tAbd(300, 160, [[0, 1]], D, alav) + tTxt(462, 234, 11, 'LOW', TC.am, 700, 'end') + tTxt(497, 256, 11, 'HIGH', TC.am, 700, 'start') + tAtm(500, 220, D, 0.25, 1, true) +
+      `<path d="M440 160 V140" stroke="${TC.mg}" stroke-width="5"/>` + tDial(440, 112, 28, 40, [[0, 15], [0.26, 15], [0.32, 13.2], [0.6, 14.8]], D, '') +
+      tMao([[0, 560, 300], [0.08, 486, 252], [0.15, 486, 252], [0.25, mx, 252], [0.32, 600, 300]], D) +
+      tOkM(20, 20, 'alavanca em ' + rot, 0.27, 1, D) + tOkM(20, 58, 'espere a pressão voltar e parar', 0.4, 1, D) +
+      tNao(20, 96, 'não mude a alavanca até anotar', 0.62, 1, D);
   },
-  confLH(D){
-    return TUT_PAINEL(tTxt(40, 40, 13, 'Conferência com vazamento (tutorial)', TC.ln, 800, 'start') +
-      tConfLinha(40, 56, 'LOW · pressão', '14,8', '14,6', '−0,2 ok', 0.08, 0.25, D) +
-      tTxt(320, 72, 11.5, 'LOW · vazão', TC.ln, 700, 'start') + tBot(410, 56, 92, 24, 'Ler do painel', [0.42], D, 'cl') + tG(0.56, 1, D, tTxt(410, 98, 11.5, '6,0 L/min (registro)', TC.dim, 700, 'start')) +
-      tConfLinha(40, 130, 'HIGH · pressão', '14,5', '14,1', '−0,4 ok', 0.62, 0.75, D) +
-      tOkM(40, 196, 'pressão em ± 2 mmHg nas duas posições', 0.9, 1, D)) +
-      tCur([[0, 600, 262], [0.06, 162, 68], [0.2, 162, 68], [0.25, 242, 68], [0.38, 456, 68], [0.5, 456, 68], [0.6, 162, 142], [0.72, 162, 142], [0.75, 242, 142], [0.88, 600, 262]], D,
-        [[0.08, 162, 68], [0.25, 242, 68], [0.42, 456, 68], [0.62, 162, 142], [0.75, 242, 142]]);
+  low(D){ return TCENA.alavanca(D, 'FECHADA', 'LOW', 'LOW', '6,0'); },
+  high(D){ return TCENA.alavanca(D, 'LOW', 'HIGH', 'HIGH', '12,0'); },
+  confPos(D, pos, ref, lido, dif, q){
+    return TUT_PAINEL(tTxt(40, 40, 13, 'Conferência com vazamento · alavanca em ' + pos, TC.ln, 800, 'start') +
+      tConfLinha(40, 60, pos + ' · pressão', ref, lido, dif, 0.1, 0.32, D) +
+      tTxt(40, 140, 11.5, pos + ' · vazão', TC.ln, 700, 'start') + tBot(196, 124, 92, 24, 'Ler do painel', [0.56], D, 'cl') +
+      tG(0.57, 0.7, D, tTxt(300, 140, 11.5, 'lendo 3 s…', TC.dim, 600, 'start')) + tG(0.7, 1, D, tTxt(300, 140, 11.5, q + ' L/min (registro)', TC.dim, 700, 'start')) +
+      tOkM(40, 190, 'anotado com a alavanca ainda em ' + pos, 0.78, 1, D)) +
+      tCur([[0, 600, 262], [0.06, 162, 72], [0.24, 162, 72], [0.3, 242, 72], [0.44, 242, 72], [0.52, 242, 136], [0.64, 242, 136], [0.78, 600, 262]], D,
+        [[0.08, 162, 72], [0.32, 242, 72], [0.56, 242, 136]]);
   },
+  confLow(D){ return TCENA.confPos(D, 'LOW', '14,8', '14,6', '−0,2 ok', '6,0'); },
+  confHigh(D){ return TCENA.confPos(D, 'HIGH', '14,5', '14,1', '−0,4 ok', '12,0'); },
   cabecalho(D){
     return TUT_PAINEL(tAbas(40, 34, 2) + tCampo(40, 70, 170, 'Nº de série', 'INS-0001', 0, 0.02, D) + tCampo(230, 70, 170, 'Operador', 'João', 0, 0.02, D) +
       ['Preparação', 'Pressões', 'Vazão', 'Linha', 'Verificação final'].map((n, i) => tG(0.15 + i * 0.1, 1, D, tCheck(60 + i * 115, 150, 13) + tTxt(60 + i * 115, 182, 11, n, TC.vd, 700))).join('')) + tOkM(180, 210, 'tudo verde: pode imprimir', 0.7, 1, D);
@@ -6530,7 +6540,7 @@ const TUT_PROCS = [
         itens:[['Ligue o gás (CO₂ do cilindro ou da rede) na entrada do insuflador e aperte bem a conexão.', 'gas', 7, 'Gás na entrada do insuflador, conexão firme'],
                ['Ligue o cabo USB da ponte no computador. No painel, clique em <b>Conectar</b>, escolha a porta <b>USB Serial</b> e clique em <b>Conectar</b>.', 'usb', 9, 'USB → Conectar → porta USB Serial → Conectar'],
                ['Pegue o <b>conjunto de mangueira do kit deste equipamento</b> (mangueira, filtro e ponta/trocater que seguem com ele).', 'kit', 7, 'Use o kit que vai com este equipamento'],
-               ['Separe: coluna d’água com tampa da saída, manômetro de alta precisão, rotâmetro de CO₂, abdômen artificial e água com sabão.', 'separar', 7, 'Separe todo o material'],
+               ['Separe: coluna d’água com tampa da saída, manômetro de alta precisão, rotâmetro de CO₂ e abdômen artificial.', 'separar', 7, 'Separe todo o material'],
                ['No topo do tutorial, digite o <b>Nº de série</b> e o seu nome em <b>Operador</b>.', 'serie', 8, 'Digite o nº de série e o operador']],
         c:'Rotâmetro e manômetro de alta precisão com a calibração (certificado) em dia.' },
       { t:'Ligar e aguardar o zero',
@@ -6570,10 +6580,10 @@ const TUT_PROCS = [
     passos:[
       { t:'Montar e configurar', ir:['Abrir a calibração da vazão', () => vzAbrir('venturi')],
         itens:[['Ligue a mangueira do insuflador na <b>entrada de baixo</b> do rotâmetro. Rotâmetro <b>na vertical</b>, saída de cima <b>livre</b>.', 'rotMont', 8, 'Mangueira embaixo, rotâmetro na vertical'],
-               ['Com gás passando, passe <b>água com sabão</b> nas conexões: bolhas = vazamento (aperte e repita).', 'sabao', 9, 'Água e sabão nas conexões'],
+               ['Aperte bem as conexões: <b>todo o gás tem de passar pelo rotâmetro</b>, sem outro vazamento.', 'rotMont', 7, 'Conexões firmes: todo o gás pelo rotâmetro'],
                ['Clique em <b>Abrir a calibração da vazão</b> (senha). Em <b>ΔP da vazão</b> escolha <b>P2 − P1</b>; digite <b>D1 7,2</b> e <b>D2 3,7</b>.', 'configVen', 10, 'ΔP = P2 − P1, D1 7,2, D2 3,7'],
                ['No Painel, cartão <b>Método de medição da vazão</b>: no Venturi, clique em <b>usar no manômetro</b>.', 'metodoVen', 6, 'Venturi no manômetro']],
-        c:'Sem bolhas nas conexões; ΔP = P2 − P1, D1 7,2 e D2 3,7.',
+        c:'Conexões firmes, rotâmetro na vertical; ΔP = P2 − P1, D1 7,2 e D2 3,7.',
         st(){ const ok = venturi.p1Estreito, dd = Math.abs(venturi.d1 - 7.2) < 0.05 && Math.abs(venturi.d2 - 3.7) < 0.05;
               return ok && dd ? ['ok', 'No painel: ΔP = P2 − P1, D1 ' + tutF(venturi.d1, 1) + ' · D2 ' + tutF(venturi.d2, 1) + ' mm.']
                    : !ok ? ['err', 'No painel: ΔP ainda como P1 − P2 (sinterizado). Troque para P2 − P1.'] : ['pend', 'No painel: confira D1 7,2 e D2 3,7 mm.']; } },
@@ -6618,8 +6628,10 @@ const TUT_PROCS = [
                ['Digite o valor do manômetro na conferência abaixo e clique em <b>Ler do painel</b>.', 'confEst', 8, 'Manômetro → digite → Ler do painel']],
         c:'PACIENTE igual ao manômetro em ± ' + tutF(TUT_TOL.pEst, 1) + ' mmHg.' },
       { t:'Com vazamento (LOW e HIGH)', conf:'vflu',
-        itens:[['Sem rotâmetro: mude só a <b>alavanca</b>. Primeiro <b>LOW</b>, espere estabilizar; depois <b>HIGH</b>.', 'lowHigh', 12, 'Alavanca LOW, depois HIGH'],
-               ['Em cada posição: digite o manômetro, clique em <b>Ler do painel</b> na pressão e na vazão (a vazão é só registro).', 'confLH', 12, 'Digite o manômetro → Ler do painel']],
+        itens:[['Sem rotâmetro: mude só a <b>alavanca</b> para <b>LOW</b> e espere a pressão voltar e parar.', 'low', 8, 'Alavanca em LOW, espere estabilizar'],
+               ['<b>Com a alavanca ainda em LOW</b>: digite o manômetro em "LOW · pressão" e clique em <b>Ler do painel</b>; depois <b>Ler do painel</b> em "LOW · vazão" (só registro).', 'confLow', 10, 'Ainda em LOW: anote pressão e vazão'],
+               ['Agora mude a alavanca para <b>HIGH</b> e espere a pressão voltar e parar.', 'high', 8, 'Alavanca em HIGH, espere estabilizar'],
+               ['<b>Com a alavanca ainda em HIGH</b>: preencha as linhas do HIGH do mesmo jeito.', 'confHigh', 10, 'Ainda em HIGH: anote pressão e vazão']],
         av:'A vazão foi conferida na calibração (rotâmetro, 5 a 40 L/min). Aqui o que se confere é a pressão do PACIENTE com fluxo; a vazão mostrada em LOW e HIGH fica no registro, sem critério.',
         c:'Nas duas posições: PACIENTE igual ao manômetro em ± ' + tutF(TUT_TOL.pFluxo, 1) + ' mmHg.' },
       { t:'Registro', reg:true,
@@ -6690,6 +6702,12 @@ function tutPodeConcluir(p, s){
 /* ---------- tela ---------- */
 function tutItemAtual(S){ return Math.min(Math.max(0, tut.item | 0), S.itens.length - 1); }
 function tutCena(S, i){ const [, cena, D, leg] = S.itens[i]; return '<svg id="tutSvg" viewBox="0 0 640 300" role="img" aria-label="Animação do item ' + (i + 1) + '">' + TCENA[cena](D) + tLegendas([[0, 1, (i + 1) + '. ' + leg]], D) + '</svg>'; }
+function tutFimItem(){
+  const bp = document.getElementById('tutPausa'), bn = document.getElementById('tutItProx'), ct = document.getElementById('tutItemN');
+  if(bp) bp.innerHTML = TI.rei + 'Ver de novo';
+  if(bn) bn.classList.add('piscar');
+  if(ct){ const P = TUT_PROCS[tut.proc], S = P.passos[tut.passo], i = tutItemAtual(S); ct.textContent = 'item ' + (i + 1) + ' de ' + S.itens.length + (i + 1 < S.itens.length ? ' · aperte próximo' : ' · último item'); }
+}
 // r89: mostra a animação do item atual (sem refazer a tela) e destaca o item na lista
 function tutMostrarItem(reiniciar){
   const P = TUT_PROCS[tut.proc], S = P.passos[tut.passo], i = tutItemAtual(S), box = document.getElementById('tutCenaBox'); if(!box) return;
@@ -6701,6 +6719,8 @@ function tutMostrarItem(reiniciar){
   document.querySelectorAll('#tutProc li[data-titem]').forEach(li => li.classList.toggle('at', +li.dataset.titem === i));
   const ct = document.getElementById('tutItemN'); if(ct) ct.textContent = 'item ' + (i + 1) + ' de ' + S.itens.length;
   const bp = document.getElementById('tutPausa'); if(bp) bp.innerHTML = tutRender.pausa ? TI.play + 'Continuar' : TI.pausa + 'Pausar';
+  const bn = document.getElementById('tutItProx'); if(bn) bn.classList.remove('piscar');
+  if(tutRender.fim && tutRender.chave === chave && !reiniciar) tutFimItem(); else tutRender.fim = false;
 }
 function tutRender(){
   const raiz = document.getElementById('vistaTutorial'); if(!raiz) return;
@@ -6806,6 +6826,7 @@ function tutClique(e){
   else if(b.dataset.tir){ tutSalvar(); S.ir[1](); return; }
   else if(b.dataset.tdisp){ if(tut.disp[tut.proc]) delete tut.disp[tut.proc]; else { tut.disp[tut.proc] = Date.now(); tut.proc++; tut.passo = 0; } }
   else if(b.dataset.cler){ const [id, i] = b.dataset.cler.split('|'); tutLer(id, +i); return; }
+  else if(b.id === 'tutPausa' && tutRender.fim){ tutRender.fim = false; tutMostrarItem(true); return; }
   else if(b.id === 'tutPausa'){
     const svg = document.getElementById('tutSvg'); if(!svg) return;
     if(tutRender.pausa){ tutRender.pausa = false; tutRender.t0 = performance.now() - tutRender.tPausa * 1000; svg.unpauseAnimations(); }
@@ -6834,8 +6855,8 @@ function tutVivo(){
   if(svg && br && svg.getCurrentTime && S){
     const i = tutItemAtual(S), D = S.itens[i][2], tc = svg.getCurrentTime();
     br.style.width = Math.min(100, tc / D * 100).toFixed(1) + '%';
-    // r89: terminou o item → passa para o próximo (no último, volta ao primeiro)
-    if(!tutRender.pausa && tc >= D){ tut.item = (i + 1) % S.itens.length; tutMostrarItem(true); }
+    // r90: terminou o item → para no último quadro e espera o operador apertar "próximo"
+    if(!tutRender.pausa && tc >= D){ try{ svg.setCurrentTime(D * 0.995); svg.pauseAnimations(); }catch(e){} tutRender.pausa = true; tutRender.fim = true; tutRender.tPausa = D * 0.995; tutFimItem(); }
   }
 }
 setInterval(() => { if(calVista === 'tutorial') tutVivo(); }, 250);
@@ -6863,7 +6884,7 @@ function tutImprimir(){
     .ass{ margin-top:28pt; display:flex; gap:40pt; } .ass div{ flex:1; border-top:0.8pt solid #333; padding-top:3pt; font-size:9.5pt; color:#444; } @page{ size:A4; }</style></head><body>
     <h1>Registro de calibração — insuflador de CO₂</h1>
     <div class="sub">Nº de série: <b>${E(tut.serie || '—')}</b> · Operador: <b>${E(tut.operador || '—')}</b> · Início: ${tut.inicio ? new Date(tut.inicio).toLocaleString('pt-BR') : '—'} · Impresso em ${new Date().toLocaleString('pt-BR')}<br>
-    Painel Serial r89 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
+    Painel Serial r90 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
     <h2>Processos</h2><table><tr><th>Processo</th><th>Passo</th><th>Concluído em</th></tr>
     ${L.map(x => x.passos.map((s, k) => `<tr>${k ? '' : `<td rowspan="${x.passos.length}"><b>${E(x.proc)}</b></td>`}<td>${E(s.t)}</td><td class="${s.ok === false ? 'err' : ''}">${E(s.q)}</td></tr>`).join('')).join('')}</table>
     <h2>Calibrações gravadas no painel</h2><table>
