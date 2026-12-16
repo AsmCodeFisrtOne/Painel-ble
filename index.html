@@ -1,8 +1,14 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r79
+  Rev: r80
   Changelog:
+    r80 - Gráfico "bruto x filtrado" (últimos 10 s) sai de dentro do cartão
+          de filtros e vira painel fixo principal, abaixo dos cartões (que
+          ficam fechados). Abas P1 / P2 / ΔP no próprio painel, sincronizadas
+          com as do cartão de filtros; zoom no ruído mantido. Altura ocupa o
+          espaço que sobra na tela (mín. 180 px). Desenha sempre, com o cartão
+          de filtros aberto ou fechado.
     r79 - Faixa de indicadores no topo da área da direita (sai o cartão de
           volume da coluna dos manômetros, que voltam ao tamanho cheio):
             - VOLUME DE GÁS (L): integral da vazão mostrada;
@@ -997,6 +1003,14 @@
   .kpi .dig > span:last-child{ position:absolute; right:0; top:0; }
   .kpi .un{ font-family:system-ui,sans-serif; font-size:15px; font-weight:800; color:#E7B93C; margin-left:6px; }
   .kpi-acoes{ display:flex; align-items:center; margin-left:auto; }
+
+  /* r80: painel fixo do sinal */
+  .sinal-fixo{ background:#0A1B22; border:2px solid #E7B93C; border-radius:14px; padding:10px 14px 12px; margin-top:4px; }
+  .sinal-tit{ display:flex; align-items:center; gap:10px; color:#E7B93C; font-weight:800; letter-spacing:.6px; font-size:13px; margin:0 4px 6px; }
+  .sinal-fixo .filt-grafico{ background:rgba(255,255,255,0.03); margin-top:0; }
+  .sinal-fixo .filt-grafico canvas{ height:max(180px, calc(100vh - 685px)); }
+  .sinal-fixo .filt-legenda{ align-items:center; flex-wrap:wrap; }
+  .sinal-abas{ display:flex; gap:6px; margin:0 8px 0 0; }
 </style>
 </head>
 <body>
@@ -1009,7 +1023,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r79 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r80 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
   </div>
@@ -1165,17 +1179,7 @@
         <span>Taxa: <b id="filtTaxa">--</b> Hz</span>
       </div>
 
-      <div class="filt-grafico">
-        <div class="filt-legenda">
-          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
-          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
-          <span id="filtJanela">últimos 10 s</span>
-          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" id="filtZoom" checked> Zoom no ruído (escala automática a partir de 0,06 mmHg)</label>
-        </div>
-        <canvas id="filtChart" width="1000" height="260" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
-      </div>
-
-      <div class="filt-acoes">
+<div class="filt-acoes">
         <button class="vent-btn" id="filtGravar">Gravar CSV</button>
         <span class="grav" id="filtGravando"></span>
         <button class="vent-btn sec" id="filtExport">Exportar filtros</button>
@@ -1270,6 +1274,20 @@
       <div class="vent-nota">Com fluxo, o P2 lê acima do paciente (perdas da mangueira, conexões e ponta). A curva erro(Q) = a·Q + b·Q² é medida na linha montada: trocou mangueira, trocater ou ponta, refaça. Use vazões espalhadas (ex.: 5, 10, 15, 20, 25 L/min). Precisa da vazão calibrada. Nas pausas o manômetro mostra sempre a estática medida.</div>
     </details>
   </div>
+    <section class="sinal-fixo" id="sinalFixo">
+      <div class="sinal-tit"><svg viewBox="0 0 20 12" width="22" height="13" aria-hidden="true"><polyline points="1,8 5,8 7,2 10,11 13,4 15,8 19,8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/></svg>SINAL AO VIVO · bruto × filtrado</div>
+      <div class="filt-grafico">
+        <div class="filt-legenda">
+          <div class="filt-abas sinal-abas" id="sinalAbas"><button data-sinal="p1" class="ativa">P1</button><button data-sinal="p2">P2</button><button data-sinal="dp">ΔP (vazão)</button></div>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#8FA9B3" stroke-width="1.5"/></svg>Bruto</span>
+          <span><svg width="26" height="10"><line x1="1" y1="5" x2="25" y2="5" stroke="#e76624" stroke-width="2.5"/></svg>Filtrado</span>
+          <span id="filtJanela">últimos 10 s</span>
+          <label style="display:flex;align-items:center;gap:6px;cursor:pointer;margin-left:auto"><input type="checkbox" id="filtZoom" checked> Zoom no ruído (escala automática a partir de 0,06 mmHg)</label>
+        </div>
+        <canvas id="filtChart" width="1000" height="260" aria-label="Gráfico do sinal bruto e filtrado"></canvas>
+      </div>
+    </section>
+
   <div class="vent-card">
     <details id="ventDetails">
       <summary>
@@ -1956,12 +1974,17 @@ function filtAtualizarInfo(){
   const res = ['p1','p2','dp'].map(s => `${FILT_SINAIS[s]}: ${FILT_TIPOS[filtros[s].cfg.tipo].nome}` + (filtros[s].cfg.tipo !== 'nenhum' ? ` (${Math.round(filtros[s].atrasoMs(T))} ms)` : ''));
   document.getElementById('filtResumo').textContent = res.join(' · ');
 }
-document.getElementById('filtAbas').addEventListener('click', e=>{
-  const b = e.target.closest('button[data-sinal]'); if(!b) return;
-  filtAba = b.dataset.sinal;
-  document.querySelectorAll('#filtAbas button').forEach(x => x.classList.toggle('ativa', x === b));
+function filtSelecionar(sinal){   // r80: abas do cartão e do painel fixo sincronizadas
+  filtAba = sinal;
+  document.querySelectorAll('#filtAbas button, #sinalAbas button').forEach(x => x.classList.toggle('ativa', x.dataset.sinal === sinal));
   filtRenderParams();
-});
+}
+for(const id of ['filtAbas', 'sinalAbas']){
+  document.getElementById(id).addEventListener('click', e=>{
+    const b = e.target.closest('button[data-sinal]'); if(!b) return;
+    filtSelecionar(b.dataset.sinal);
+  });
+}
 filtTipoSel.onchange = ()=>{ filtros[filtAba].definir(filtPadrao(filtTipoSel.value)); filtSalvar(); filtRenderParams(); };
 document.getElementById('filtCopiar').onclick = ()=>{
   const cfg = Object.assign({}, filtros[filtAba].cfg);
@@ -1996,10 +2019,9 @@ const filtCanvas = document.getElementById('filtChart');
 const FILT_SPAN_MIN_RUIDO = 0.06;   // r42: escala mínima com zoom no ruído (mmHg)
 let filtZoomRuido = true;
 function filtDesenhar(){
-  const det = document.getElementById('filtDetails');
-  if(!det.open) return;
+  // r80: painel fixo, desenha sempre; altura vem do CSS
   const dpr = window.devicePixelRatio || 1;
-  const cw = Math.max(200, Math.round(filtCanvas.clientWidth * dpr)), chh = Math.round(260 * dpr);
+  const cw = Math.max(200, Math.round(filtCanvas.clientWidth * dpr)), chh = Math.max(120, Math.round(filtCanvas.clientHeight * dpr));
   if(filtCanvas.width !== cw || filtCanvas.height !== chh){ filtCanvas.width = cw; filtCanvas.height = chh; }
   const ctx = filtCanvas.getContext('2d'), W = filtCanvas.width, H = filtCanvas.height;
   const ml = 46*dpr, mr = 10*dpr, mt = 10*dpr, mb = 24*dpr;
@@ -4893,7 +4915,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r79 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r80 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5546,7 +5568,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r79]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r80]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5652,7 +5674,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r79'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r80'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
