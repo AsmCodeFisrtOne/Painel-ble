@@ -1,8 +1,13 @@
 <!DOCTYPE html>
 <!--
   Painel Serial - Pressão P1 / P2 & Vazão
-  Rev: r92
+  Rev: r94
   Changelog:
+    r94 - Tutorial: "Concluí este passo" não pede mais confirmação nem exige
+          as leituras da tabela (é tutorial: nada precisa ser apertado além
+          do próximo clique).
+    r93 - Tutorial: depois de imprimir o registro, pisca "Novo equipamento"
+          (fecha o ciclo guiado).
     r92 - Tutorial: é só tutorial — saem as faixas de estado ao vivo dos
           passos (conexão/placa, etapas no painel, vazão e linha); ficam os
           botões "Ler do painel" das tabelas de conferência, que leem o
@@ -1220,7 +1225,7 @@
     </div>
   </div>
   <div class="cal-abas" id="calAbas">
-    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r92 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
+    <span class="versao-tag" title="Versão do programa (painel, index.html) e dos firmwares para os quais ele foi feito. A placa ainda não informa a versão gravada. Leitura: como cada SP160 está sendo lido (DAV = pelo aviso de dado novo do sensor; tempo = pelo relógio do micro, reserva)."><span id="modoLeitura" class="modo-leitura">leitura: --</span> · Painel Serial r94 · firmware: G491 r37 · G431 r36 · ESP32 r6</span>
     <button data-vista="painel" class="at">Painel</button>
     <button data-vista="diario"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="4" y="2.5" width="12" height="15" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7 7 h6 M7 10 h6 M7 13 h4" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Diário de bordo</button>
     <button data-vista="tutorial"><svg viewBox="0 0 20 20" aria-hidden="true" style="margin:0 6px 0 0;width:14px;height:14px;vertical-align:-2px"><rect x="2.5" y="4" width="15" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M8.5 7.3 L12.5 9.5 L8.5 11.7 Z" fill="currentColor"/><path d="M6 17.5 h8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>Tutorial para Calibrações</button>
@@ -5144,7 +5149,7 @@ function fftFoto(){
     y += alt + (b.tit ? 6*dpr : 8*dpr);
   });
   x.font = fonte(11); x.fillStyle = '#7E98A2';
-  x.fillText('Painel Serial r92 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
+  x.fillText('Painel Serial r94 · Welch/Hann, 50 % de sobreposição, tendência retirada · amplitude em mmHg de senoide equivalente · banda até 50 Hz', pad, c.height - pad);
   const a = document.createElement('a');
   a.href = c.toDataURL('image/png'); a.download = 'espectro_' + s + '_' + calCarimbo() + '.png'; a.click();
 }
@@ -5797,7 +5802,7 @@ function diaEstado(){
   const ag = performance.now(), vivo = ag - (ultimoQuadroMs || 0) < 1000, f = v => vvF(v, 2);
   const T = ag - tempSens.t < 5000 ? 'T P1 ' + vvF(tempSens.t1, 1) + ' °C, T P2 ' + vvF(tempSens.t2, 1) + ' °C' : 'temperaturas: sem leitura';
   const r = [
-    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r92]',
+    '[Estado do painel em ' + new Date().toLocaleString('pt-BR') + ' · painel r94]',
     '- Leitura dos sensores: ' + (modoTexto() || 'sem informação (firmware anterior ao G491 r36)'),
     '- Conexão: ' + document.getElementById('statusText').textContent,
     '- P1 ' + (vivo ? f(gaugeP1.target) : '--') + ' mmHg · P2 ' + (vivo ? f(gaugeP2.target) : '--') + ' mmHg · ' + T,
@@ -5903,7 +5908,7 @@ function relGerar(){
   const sec = [];
   // 1. identificação
   sec.push(`<h2>Identificação</h2><table class="kv">${[
-    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r92'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
+    ['Data do relatório', new Date().toLocaleString('pt-BR')], ['Painel', 'r94'], ['Firmware esperado', 'G491 r31 · G431 r30 · ESP32 r6'],
     ['Placa', E(cal.placa || '--')], ['Conexão', E(document.getElementById('statusText').textContent)], ['Taxa de quadros', F(1000 / filtPeriodo, 1) + ' Hz']
   ].map(([k, v]) => linha(k, v)).join('')}</table>`);
   // 2. leituras
@@ -6705,8 +6710,7 @@ const tutChave = (p, s) => p + '.' + s;
 function tutProcFeito(p){ return !!tut.disp[p] || TUT_PROCS[p].passos.every((_, s) => tut.feitos[tutChave(p, s)]); }
 function tutPodeConcluir(p, s){
   const ps = TUT_PROCS[p].passos[s];
-  if(ps.conf && !tutConfOk(ps.conf)) return 'Faça as leituras e deixe todas aprovadas antes de concluir.';
-  if(ps.st){ const [e] = ps.st(); if(e === 'err') return 'O painel mostra um problema neste passo. Corrija antes de concluir.'; }
+  // r94: é tutorial — concluir nunca pede confirmação nem exige leitura
   return '';
 }
 
@@ -6726,7 +6730,7 @@ function tutAlvo(){
   }
   const n = TUT_PROCS.length;
   for(let d = 1; d < n; d++){ const q = (p + d) % n; if(!tutProcFeito(q)) return '[data-tproc="' + q + '"]'; }
-  return '#tutImprimir';
+  return tut.impresso ? '#tutNovo' : '#tutImprimir';   // r93: depois de imprimir, pisca Novo equipamento
 }
 function tutGuia(){
   const raiz = document.getElementById('vistaTutorial'); if(!raiz) return;
@@ -6909,6 +6913,7 @@ function tutImprimir(){
   const { L, conf, tudo } = tutResumo(), E = diaEsc, F = tutF;
   const vp = ventPontosAtivos();
   const w = window.open('', '_blank'); if(!w){ alert('O navegador bloqueou a janela de impressão. Permita pop-ups para esta página.'); return; }
+  tut.impresso = Date.now(); tutSalvar(); setTimeout(tutGuia, 0);
   w.document.write(`<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Registro de calibração ${E(tut.serie)}</title><style>
     body{ font-family:"Segoe UI", Arial, sans-serif; color:#111; margin:16mm; font-size:10.5pt; } h1{ font-size:17pt; margin:0 0 2pt; } h2{ font-size:12pt; margin:14pt 0 4pt; color:#0E6A8A; }
     .sub{ color:#555; margin-bottom:8pt; } table{ border-collapse:collapse; width:100%; margin-bottom:6pt; } th, td{ border:0.6pt solid #bbb; padding:3pt 6pt; text-align:left; } th{ background:#eef4f6; }
@@ -6916,7 +6921,7 @@ function tutImprimir(){
     .ass{ margin-top:28pt; display:flex; gap:40pt; } .ass div{ flex:1; border-top:0.8pt solid #333; padding-top:3pt; font-size:9.5pt; color:#444; } @page{ size:A4; }</style></head><body>
     <h1>Registro de calibração — insuflador de CO₂</h1>
     <div class="sub">Nº de série: <b>${E(tut.serie || '—')}</b> · Operador: <b>${E(tut.operador || '—')}</b> · Início: ${tut.inicio ? new Date(tut.inicio).toLocaleString('pt-BR') : '—'} · Impresso em ${new Date().toLocaleString('pt-BR')}<br>
-    Painel Serial r92 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
+    Painel Serial r94 · firmware G491 r37 · G431 r36 · ESP32 r6 · vazão e linha calibradas com saída para a atmosfera</div>
     <h2>Processos</h2><table><tr><th>Processo</th><th>Passo</th><th>Concluído em</th></tr>
     ${L.map(x => x.passos.map((s, k) => `<tr>${k ? '' : `<td rowspan="${x.passos.length}"><b>${E(x.proc)}</b></td>`}<td>${E(s.t)}</td><td class="${s.ok === false ? 'err' : ''}">${E(s.q)}</td></tr>`).join('')).join('')}</table>
     <h2>Calibrações gravadas no painel</h2><table>
